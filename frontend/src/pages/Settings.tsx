@@ -8,6 +8,7 @@ import { useAuth } from "../context/AuthContext";
 import { usePreference } from "../context/PreferencesContext";
 import {
   SettingsMainGrid,
+  type BackupExportEstimate,
   type BackupExportProgress,
 } from "./settings/SettingsMainGrid";
 import { AdvancedSettings } from "./settings/AdvancedSettings";
@@ -62,6 +63,27 @@ export const Settings: React.FC = () => {
   const [legacyDbImportLoading, setLegacyDbImportLoading] = useState(false);
   const [exportProgress, setExportProgress] =
     useState<BackupExportProgress | null>(null);
+  const [exportIncludeHistory, setExportIncludeHistory] = useState(true);
+  const [exportEstimate, setExportEstimate] =
+    useState<BackupExportEstimate | null>(null);
+
+  useEffect(() => {
+    if (authEnabled === null || (authEnabled && !user)) return;
+    let cancelled = false;
+    api.api
+      .get<BackupExportEstimate>("/export/excalidash/estimate", {
+        params: exportIncludeHistory ? undefined : { includeHistory: "0" },
+      })
+      .then((res) => {
+        if (!cancelled) setExportEstimate(res.data);
+      })
+      .catch(() => {
+        if (!cancelled) setExportEstimate(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [authEnabled, user, exportIncludeHistory]);
   const [authToggleLoading, setAuthToggleLoading] = useState(false);
   const [authToggleError, setAuthToggleError] = useState<string | null>(null);
   const [authToggleConfirm, setAuthToggleConfirm] = useState<{
@@ -204,21 +226,41 @@ export const Settings: React.FC = () => {
   };
   const exportBackup = async (recovery = false) => {
     if (exportProgress) return;
-    setExportProgress({ phase: "preparing", loaded: 0 });
+    const initialEstimate = exportEstimate?.estimatedBytes;
+    setExportProgress({
+      phase: "preparing",
+      loaded: 0,
+      total: initialEstimate,
+      isEstimate: Boolean(initialEstimate),
+    });
     try {
+      const params: Record<string, string> = {};
+      if (recovery) params.recovery = "1";
+      if (!exportIncludeHistory) params.includeHistory = "0";
       const response = await api.api.get("/export/excalidash", {
         responseType: "blob",
-        params: recovery ? { recovery: "1" } : undefined,
+        params: Object.keys(params).length ? params : undefined,
         onDownloadProgress: (event) => {
           const loaded = event.loaded ?? 0;
-          const total =
+          const exactTotal =
             typeof event.total === "number" && event.total > 0
               ? event.total
               : undefined;
+          const xhr = (
+            event.event?.target as {
+              getResponseHeader?: (name: string) => string | null;
+            } | null
+          );
+          const headerEst = Number(
+            xhr?.getResponseHeader?.("x-excalidash-estimated-bytes") || 0,
+          );
+          const total =
+            exactTotal ?? (headerEst > 0 ? headerEst : initialEstimate);
           setExportProgress({
             phase: loaded > 0 ? "downloading" : "preparing",
             loaded,
             total,
+            isEstimate: !exactTotal && Boolean(total),
           });
         },
       });
@@ -424,6 +466,9 @@ export const Settings: React.FC = () => {
           <SettingsMainGrid
             exportBackup={() => void exportBackup()}
             exportProgress={exportProgress}
+            exportEstimate={exportEstimate}
+            exportIncludeHistory={exportIncludeHistory}
+            onExportIncludeHistoryChange={setExportIncludeHistory}
             theme={theme}
             themePreference={themePreference}
             onThemePreferenceChange={setThemePreference}

@@ -30,6 +30,14 @@ export type BackupExportProgress = {
   phase: "preparing" | "downloading";
   loaded: number;
   total?: number;
+  isEstimate?: boolean;
+};
+
+export type BackupExportEstimate = {
+  estimatedBytes: number;
+  drawingCount: number;
+  snapshotCount: number;
+  includeHistory: boolean;
 };
 
 const formatExportBytes = (bytes: number): string => {
@@ -44,6 +52,9 @@ const formatExportBytes = (bytes: number): string => {
 type SettingsMainGridProps = {
   exportBackup: () => void;
   exportProgress?: BackupExportProgress | null;
+  exportEstimate?: BackupExportEstimate | null;
+  exportIncludeHistory?: boolean;
+  onExportIncludeHistoryChange?: (include: boolean) => void;
   theme: "light" | "dark";
   themePreference: api.ThemePreference;
   onThemePreferenceChange: (preference: api.ThemePreference) => void;
@@ -66,6 +77,9 @@ type SettingsMainGridProps = {
 export const SettingsMainGrid = ({
   exportBackup,
   exportProgress,
+  exportEstimate,
+  exportIncludeHistory = true,
+  onExportIncludeHistoryChange,
   theme,
   themePreference,
   onThemePreferenceChange,
@@ -216,38 +230,75 @@ export const SettingsMainGrid = ({
         description={
           exportProgress ? (
             <div className="mt-1.5 w-full max-w-xs">
-              <div className="mb-1 flex items-center justify-between text-xs font-medium text-slate-600 dark:text-neutral-300 tabular-nums">
-                <span>
-                  {exportProgress.phase === "preparing"
-                    ? "Preparing backup…"
-                    : `Downloading… ${formatExportBytes(exportProgress.loaded)}${exportProgress.total ? ` / ${formatExportBytes(exportProgress.total)}` : ""}`}
-                </span>
-                {exportProgress.total && exportProgress.total > 0 ? (
-                  <span>
-                    {Math.min(
-                      100,
-                      Math.round(
-                        (exportProgress.loaded / exportProgress.total) * 100,
-                      ),
-                    )}
-                    %
-                  </span>
-                ) : null}
-              </div>
-              <div className="h-2 w-full overflow-hidden rounded-full border border-black/20 bg-slate-200 dark:border-neutral-700 dark:bg-neutral-800">
-                {exportProgress.total && exportProgress.total > 0 ? (
-                  <div
-                    className="h-full rounded-full bg-indigo-500 transition-[width] duration-150 ease-out"
-                    style={{
-                      width: `${Math.min(100, (exportProgress.loaded / exportProgress.total) * 100)}%`,
-                    }}
-                  />
-                ) : (
-                  <div className="h-full w-full animate-pulse rounded-full bg-indigo-500/80" />
-                )}
-              </div>
+              {(() => {
+                const hasTotal =
+                  typeof exportProgress.total === "number" &&
+                  exportProgress.total > 0;
+                const rawPct = hasTotal
+                  ? Math.round(
+                      (exportProgress.loaded / exportProgress.total!) * 100,
+                    )
+                  : 0;
+                const pct = exportProgress.isEstimate
+                  ? Math.min(99, rawPct)
+                  : Math.min(100, rawPct);
+                const prefix = exportProgress.isEstimate ? "~" : "";
+                return (
+                  <>
+                    <div className="mb-1 flex items-center justify-between text-xs font-medium text-slate-600 dark:text-neutral-300 tabular-nums">
+                      <span>
+                        {exportProgress.phase === "preparing"
+                          ? `Preparing backup…${hasTotal ? ` (${prefix}${formatExportBytes(exportProgress.total!)})` : ""}`
+                          : `Downloading… ${formatExportBytes(exportProgress.loaded)}${hasTotal ? ` / ${prefix}${formatExportBytes(exportProgress.total!)}` : ""}`}
+                      </span>
+                      {hasTotal && exportProgress.phase === "downloading" ? (
+                        <span>
+                          {prefix}
+                          {pct}%
+                        </span>
+                      ) : null}
+                    </div>
+                    <div className="h-2 w-full overflow-hidden rounded-full border border-black/20 bg-slate-200 dark:border-neutral-700 dark:bg-neutral-800">
+                      {hasTotal && exportProgress.phase === "downloading" ? (
+                        <div
+                          className="h-full rounded-full bg-indigo-500 transition-[width] duration-150 ease-out"
+                          style={{ width: `${pct}%` }}
+                        />
+                      ) : (
+                        <div className="h-full w-full animate-pulse rounded-full bg-indigo-500/80" />
+                      )}
+                    </div>
+                  </>
+                );
+              })()}
             </div>
-          ) : undefined
+          ) : (
+            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500 dark:text-neutral-400">
+              {onExportIncludeHistoryChange ? (
+                <label className="inline-flex cursor-pointer items-center gap-1.5 select-none">
+                  <input
+                    type="checkbox"
+                    checked={exportIncludeHistory}
+                    onChange={(event) =>
+                      onExportIncludeHistoryChange(event.target.checked)
+                    }
+                    className="h-3.5 w-3.5 accent-indigo-500"
+                  />
+                  <span>
+                    Include history
+                    {exportEstimate && exportEstimate.snapshotCount > 0
+                      ? ` (${exportEstimate.snapshotCount})`
+                      : ""}
+                  </span>
+                </label>
+              ) : null}
+              {exportEstimate ? (
+                <span className="tabular-nums">
+                  Est. ~{formatExportBytes(exportEstimate.estimatedBytes)}
+                </span>
+              ) : null}
+            </div>
+          )
         }
       >
         <button

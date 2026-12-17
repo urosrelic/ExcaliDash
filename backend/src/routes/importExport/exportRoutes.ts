@@ -26,6 +26,20 @@ const safeRawJson = (
 
 const SNAPSHOT_VALIDATE_BATCH_SIZE = 25;
 
+// Empirical deflate-level-6 multipliers relative to stored DB length:
+// - raw JSON shrinks to ~35%
+// - base64 brotli (`br1:`) inflates 4/3 vs raw brotli, deflate is ~1.2x raw brotli -> ~0.95x
+// - already-compressed image bytes base64-encoded then deflated -> ~1.05x
+const RAW_JSON_ZIP_RATIO = 0.35;
+const BROTLI_B64_ZIP_RATIO = 0.95;
+const IMAGE_ZIP_RATIO = 1.05;
+
+const parseIncludeHistory = (raw: unknown): boolean => {
+  if (typeof raw !== "string") return true;
+  const lower = raw.toLowerCase();
+  return lower !== "0" && lower !== "false";
+};
+
 export const registerExcalidashExportRoute = (
   deps: RegisterImportExportDeps,
 ) => {
@@ -38,12 +52,78 @@ export const registerExcalidashExportRoute = (
     parseJsonField,
   } = deps;
 
+  const estimateExportSize = async (userId: string, includeHistory: boolean) => {
+    const [drawingRow] = await prisma.$queryRaw<
+      Array<{ cnt: bigint | number; raw_bytes: bigint | number }>
+    >`
+      SELECT
+        COUNT(*) AS cnt,
+        COALESCE(SUM(LENGTH("elements") + LENGTH("appState") + LENGTH("files")), 0) AS raw_bytes
+      FROM "Drawing"
+      WHERE "userId" = ${userId}
+    `;
+    const [fileRow] = await prisma.$queryRaw<
+      Array<{ size_bytes: bigint | number }>
+    >`
+      SELECT COALESCE(SUM("sizeBytes"), 0) AS size_bytes
+      FROM "DrawingFile"
+      WHERE "drawingId" IN (SELECT "id" FROM "Drawing" WHERE "userId" = ${userId})
+    `;
+    const [snapRow] = await prisma.$queryRaw<
+      Array<{
+        cnt: bigint | number;
+        br_bytes: bigint | number;
+        raw_bytes: bigint | number;
+        meta_bytes: bigint | number;
+      }>
+    >`
+      SELECT
+        COUNT(*) AS cnt,
+        COALESCE(SUM(CASE WHEN "elements" LIKE 'br1:%' THEN LENGTH("elements") ELSE 0 END), 0) AS br_bytes,
+        COALESCE(SUM(CASE WHEN "elements" LIKE 'br1:%' THEN 0 ELSE LENGTH("elements") END), 0) AS raw_bytes,
+        COALESCE(SUM(LENGTH("appState") + LENGTH("files")), 0) AS meta_bytes
+      FROM "DrawingSnapshot"
+      WHERE "drawingId" IN (SELECT "id" FROM "Drawing" WHERE "userId" = ${userId})
+    `;
+
+    const drawingBytes = Number(drawingRow?.raw_bytes ?? 0) * RAW_JSON_ZIP_RATIO;
+    const imageBytes = Number(fileRow?.size_bytes ?? 0) * IMAGE_ZIP_RATIO;
+    const snapshotBytes = includeHistory
+      ? Number(snapRow?.br_bytes ?? 0) * BROTLI_B64_ZIP_RATIO +
+        (Number(snapRow?.raw_bytes ?? 0) + Number(snapRow?.meta_bytes ?? 0)) *
+          RAW_JSON_ZIP_RATIO
+      : 0;
+    const zipOverhead = 4096 + Number(drawingRow?.cnt ?? 0) * 512;
+
+    return {
+      estimatedBytes: Math.max(
+        1024,
+        Math.round(drawingBytes + imageBytes + snapshotBytes + zipOverhead),
+      ),
+      drawingCount: Number(drawingRow?.cnt ?? 0),
+      snapshotCount: Number(snapRow?.cnt ?? 0),
+      includeHistory,
+    };
+  };
+
+  app.get(
+    "/export/excalidash/estimate",
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      if (!req.user) return res.status(401).json({ error: "Unauthorized" });
+      const includeHistory = parseIncludeHistory(req.query.includeHistory);
+      const estimate = await estimateExportSize(req.user.id, includeHistory);
+      res.json(estimate);
+    }),
+  );
+
   app.get(
     "/export/excalidash",
     requireAuth,
     asyncHandler(async (req, res) => {
       if (!req.user) return res.status(401).json({ error: "Unauthorized" });
       const trashCollectionId = getUserTrashCollectionId(req.user.id);
+      const includeHistory = parseIncludeHistory(req.query.includeHistory);
 
       const extParam =
         typeof req.query.ext === "string" ? req.query.ext.toLowerCase() : "";
@@ -210,7 +290,7 @@ export const registerExcalidashExportRoute = (
             managedDataUrls,
           );
 
-          if (drawing._count.snapshots === 0) {
+          if (!includeHistory || drawing._count.snapshots === 0) {
             snapshotIdsByDrawingId.set(drawing.id, []);
             continue;
           }
@@ -263,7 +343,18 @@ export const registerExcalidashExportRoute = (
         assertSafeArchivePath(meta.filePath);
       }
 
+      let estimatedBytes = 0;
+      try {
+        estimatedBytes = (await estimateExportSize(req.user.id, includeHistory))
+          .estimatedBytes;
+      } catch {
+        // Non-fatal: export still streams without an estimate header.
+      }
+
       res.setHeader("X-Excalidash-Missing-Images", String(missingImages.size));
+      if (estimatedBytes > 0) {
+        res.setHeader("X-Excalidash-Estimated-Bytes", String(estimatedBytes));
+      }
       res.setHeader("X-Accel-Buffering", "no");
       res.setHeader("Content-Type", "application/zip");
       res.setHeader(
@@ -469,7 +560,7 @@ FormatVersion: 1
 BackendVersion: ${getBackendVersion()}
 Collections: ${collectionsToExport.length}
 Drawings: ${drawings.length}
-History snapshots: ${drawings.reduce((count, drawing) => count + drawing._count.snapshots, 0)}
+History snapshots: ${includeHistory ? drawings.reduce((count, drawing) => count + drawing._count.snapshots, 0) : 0}
 Missing images: ${missingImages.size}
 ${missingImages.size ? "WARNING: Some image bytes were already missing from storage. Their original references are preserved, but this backup cannot recover those images. See missingImages in the manifest.\n" : ""}
 History is included in each drawing's excalidash.history field. Restore with a version of ExcaliDash that supports backup history; older importers ignore it.

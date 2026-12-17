@@ -303,6 +303,7 @@ app.use(
       "x-csrf-token",
       "x-request-id",
       "x-excalidash-missing-images",
+      "x-excalidash-estimated-bytes",
     ],
   }),
 );
