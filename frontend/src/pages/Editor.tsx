@@ -8,7 +8,6 @@ import { useAuth } from "../context/AuthContext";
 import { useTheme } from "../context/ThemeContext";
 import { usePreference } from "../context/PreferencesContext";
 import { useEditorChrome } from "./editor/useEditorChrome";
-import { useEditorAutoHide } from "./editor/useEditorAutoHide";
 import { useEditorIdentity } from "./editor/useEditorIdentity";
 import { EditorDialogs } from "./editor/EditorDialogs";
 import { EditorView } from "./editor/EditorView";
@@ -26,7 +25,28 @@ import { useEditorSceneApi } from "./editor/useEditorSceneApi";
 import { useEditorGridStep } from "./editor/useEditorGridStep";
 import { useKeyboardLayoutFix } from "./editor/useKeyboardLayoutFix";
 import { useKeepTextEditingOnWindowBlur } from "./editor/useKeepTextEditingOnWindowBlur";
+import { useToolbarLetterShortcuts } from "./editor/useToolbarLetterShortcuts";
+import { CaptureUpdateAction } from "@excalidraw/excalidraw";
 import { DEFAULT_GRID_STEP } from "../components/GridStepSelector";
+import {
+  readStoredPenMode,
+  readStoredPressureMode,
+  readStoredPressureSensitivity,
+  type PressureMode,
+} from "./editor/PenPressureControl";
+
+const MINIMAP_STORAGE_KEY = "excalidash:minimap-open";
+
+const readStoredBool = (key: string, fallback: boolean): boolean => {
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (raw === "true") return true;
+    if (raw === "false") return false;
+  } catch {
+    // ignore
+  }
+  return fallback;
+};
 
 export const Editor: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -58,12 +78,7 @@ const ExcalidrawEditor: React.FC = () => {
   const [isSceneLoading, setIsSceneLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [isSavingOnLeave, setIsSavingOnLeave] = useState(false);
-  const [editorAutoHide] = usePreference("editorAutoHide", false);
   const [appendDroppedDrawings] = usePreference("appendDroppedDrawings", false);
-  const { autoHideEnabled, setAutoHideEnabled } = useEditorAutoHide(
-    id,
-    editorAutoHide,
-  );
   const [isShareOpen, setIsShareOpen] = useState(false);
   const [langCode, setLangCode] = usePreference(
     "language",
@@ -71,16 +86,21 @@ const ExcalidrawEditor: React.FC = () => {
   );
   const [gridStep, setGridStep] = usePreference("gridStep", DEFAULT_GRID_STEP);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
+  const [isMinimapOpen, setIsMinimapOpen] = useState(() =>
+    readStoredBool(MINIMAP_STORAGE_KEY, true),
+  );
+  const [pressureMode, setPressureMode] = useState<PressureMode>(
+    readStoredPressureMode,
+  );
+  const [pressureSensitivity] = useState<number>(
+    readStoredPressureSensitivity,
+  );
+  const [penModeEnabled] = useState<boolean>(readStoredPenMode);
   const historyButtonRef = useRef<HTMLButtonElement>(null);
   const shareButtonRef = useRef<HTMLButtonElement>(null);
   const [historyPreview, setHistoryPreview] =
     useState<api.DrawingSnapshotFull | null>(null);
-  const { isHeaderVisible, setIsHeaderVisible } = useEditorChrome({
-    drawingName,
-    autoHideEnabled,
-    isRenaming,
-    isShareOpen,
-  });
+  useEditorChrome({ drawingName });
   const me: UserIdentity = useEditorIdentity(user);
   const [isReady, setIsReady] = useState(false);
   const { elementVersionMap, hasElementChanged, recordElementVersion } =
@@ -188,6 +208,7 @@ const ExcalidrawEditor: React.FC = () => {
       setIsReady,
     });
   useEditorGridStep({ excalidrawAPI, isReady, gridStep });
+  useToolbarLetterShortcuts({ containerRef: editorContainerRef, isReady });
   const persistenceRefs = React.useMemo(
     () => ({
       currentDrawingVersion: currentDrawingVersionRef,
@@ -350,11 +371,10 @@ const ExcalidrawEditor: React.FC = () => {
     handleBackClick,
     handleBackIntent,
     handleExportClick,
+    handleExportPdfClick,
     handleRenameStart,
     handleRenameSubmit,
-    handleToggleAutoHide,
   } = useEditorCommands({
-    autoHideEnabled,
     canEdit,
     drawingId: id,
     drawingName,
@@ -364,26 +384,98 @@ const ExcalidrawEditor: React.FC = () => {
     newName,
     refs: commandRefs,
     resolveSafeSnapshot,
-    setAutoHideEnabled,
     setDrawingName,
-    setIsHeaderVisible,
     setIsRenaming,
     setIsSavingOnLeave,
     setNewName,
   });
+
+  const handleToggleMinimap = useCallback(() => {
+    setIsMinimapOpen((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(MINIMAP_STORAGE_KEY, String(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }, []);
+
+  const handleZoomToFitAll = useCallback(() => {
+    const api = excalidrawAPI.current;
+    if (!api || typeof api.scrollToContent !== "function") return;
+    const live = (api.getSceneElements?.() || []).filter(
+      (el: any) => el && !el.isDeleted,
+    );
+    if (live.length === 0) return;
+    api.scrollToContent(live, {
+      fitToViewport: true,
+      viewportZoomFactor: 0.88,
+      animate: true,
+    });
+  }, []);
+
+  // Shortcut: Shift+M toggles Minimap
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLElement) {
+        const tag = e.target.tagName;
+        if (
+          tag === "INPUT" ||
+          tag === "TEXTAREA" ||
+          tag === "SELECT" ||
+          e.target.isContentEditable
+        ) {
+          return;
+        }
+      }
+      if (!e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.code === "KeyM") {
+        e.preventDefault();
+        handleToggleMinimap();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [handleToggleMinimap]);
+
+  const handleChangePressureMode = useCallback((mode: PressureMode) => {
+    setPressureMode(mode);
+    try {
+      window.localStorage.setItem("excalidash:pen-pressure-mode", mode);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const handleToggleTheme = useCallback(() => {
+    const nextTheme: "light" | "dark" = theme === "dark" ? "light" : "dark";
+    toggleTheme();
+    const api = excalidrawAPI.current;
+    if (api) {
+      api.updateScene?.({
+        appState: { theme: nextTheme },
+        captureUpdate: CaptureUpdateAction.NEVER,
+      });
+      window.requestAnimationFrame(() => {
+        excalidrawAPI.current?.refresh?.();
+      });
+    }
+  }, [theme, toggleTheme]);
 
   return (
     <>
       <EditorView
         id={id}
         accessLevel={accessLevel}
-        autoHideEnabled={autoHideEnabled}
         autosaveFailing={autosaveFailing}
         canEdit={canEdit}
         drawingName={drawingName}
         editorContainerRef={editorContainerRef}
+        excalidrawAPIRef={excalidrawAPI}
         initialData={initialData}
-        isHeaderVisible={isHeaderVisible}
+        isReady={isReady}
         isHistoryOpen={isHistoryOpen}
         historyPreview={isHistoryOpen ? historyPreview : null}
         historyButtonRef={historyButtonRef}
@@ -404,6 +496,7 @@ const ExcalidrawEditor: React.FC = () => {
         onCanvasChange={handleSceneChange}
         onCanvasDropCapture={handleCanvasDropCapture}
         onExportClick={handleExportClick}
+        onExportPdfClick={handleExportPdfClick}
         onLibraryChange={handleLibraryChange}
         onNavigateHome={() => navigate("/")}
         onNewNameChange={setNewName}
@@ -419,8 +512,14 @@ const ExcalidrawEditor: React.FC = () => {
         isShareOpen={isShareOpen}
         onCloseShare={() => setIsShareOpen(false)}
         onHistoryOpen={() => setIsHistoryOpen(true)}
-        onToggleAutoHide={handleToggleAutoHide}
-        onToggleTheme={toggleTheme}
+        onToggleTheme={handleToggleTheme}
+        isMinimapOpen={isMinimapOpen}
+        onToggleMinimap={handleToggleMinimap}
+        onZoomToFitAll={handleZoomToFitAll}
+        pressureMode={pressureMode}
+        pressureSensitivity={pressureSensitivity}
+        penModeEnabled={penModeEnabled}
+        onChangePressureMode={handleChangePressureMode}
       />
       <EditorDialogs
         drawingId={id}

@@ -66,6 +66,7 @@ export const DrawingCard = memo(function DrawingCard({
   const [storageAvailable, setStorageAvailable] = useState(false);
   const [showStorageModal, setShowStorageModal] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
   const { previewContainerRef, isNearViewport, hasBeenNearViewport } =
     usePreviewVisibility(hasCachedDrawingPreview(drawing.id));
@@ -104,6 +105,28 @@ export const DrawingCard = memo(function DrawingCard({
       setTimeout(() => setExportError(null), 3000);
     } finally {
       setIsExporting(false);
+    }
+  }, [buildExportDrawing]);
+
+  const handleExportPdf = useCallback(async () => {
+    try {
+      setIsExportingPdf(true);
+      setExportError(null);
+      const [{ exportDrawingToPdf }, data] = await Promise.all([
+        import("../utils/pdfExport"),
+        buildExportDrawing(),
+      ]);
+      await exportDrawingToPdf(data);
+    } catch (error) {
+      console.error("Failed to export drawing as PDF", error);
+      setExportError(
+        error instanceof Error && error.message.includes("empty")
+          ? "Cannot export an empty drawing to PDF."
+          : "Failed to export PDF. Please try again.",
+      );
+      setTimeout(() => setExportError(null), 3000);
+    } finally {
+      setIsExportingPdf(false);
     }
   }, [buildExportDrawing]);
 
@@ -316,6 +339,7 @@ export const DrawingCard = memo(function DrawingCard({
           isShared={isShared}
           storageAvailable={!isShared && !isTrash && storageAvailable}
           isExporting={isExporting}
+          isExportingPdf={isExportingPdf}
           exportError={exportError}
           showMoveSubmenu={showMoveSubmenu}
           onShowMoveSubmenu={setShowMoveSubmenu}
@@ -335,6 +359,11 @@ export const DrawingCard = memo(function DrawingCard({
           onExport={async (e) => {
             e.stopPropagation();
             await handleExport();
+            setContextMenu(null);
+          }}
+          onExportPdf={async (e) => {
+            e.stopPropagation();
+            await handleExportPdf();
             setContextMenu(null);
           }}
         />

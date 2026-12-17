@@ -1,22 +1,29 @@
 import React from "react";
 import type { DrawingSnapshotFull } from "../../api";
 import { HistoryPreviewCanvas } from "./HistoryPreviewCanvas";
+import { MinimapOverlay } from "./MinimapOverlay";
+import {
+  PenPressureRuntime,
+  type PressureMode,
+} from "./PenPressureControl";
 import { Excalidraw, MainMenu } from "@excalidraw/excalidraw";
 import {
   ArrowLeft,
-  ChevronDown,
-  ChevronUp,
   CloudOff,
   Download,
+  FileText,
   History,
   Loader2,
+  Map as MapIcon,
+  Moon,
   Share2,
+  Sun,
 } from "lucide-react";
 import clsx from "clsx";
 import { Toaster } from "sonner";
 import { LanguageSelector } from "../../components/LanguageSelector";
 import { InlineEditInput } from "../../components/InlineEditInput";
-import { GridStepSelector } from "../../components/GridStepSelector";
+import { GridControlPopover } from "../../components/GridControlPopover";
 import { ShareModal } from "../../components/ShareModal";
 import { UserAvatar as ProfileAvatar } from "../../components/UserAvatar";
 import type { UserIdentity } from "../../utils/identity";
@@ -26,13 +33,13 @@ import type { Peer } from "./useEditorCollaboration";
 type EditorViewProps = {
   id?: string;
   accessLevel: "none" | "view" | "edit" | "owner";
-  autoHideEnabled: boolean;
   autosaveFailing: boolean;
   canEdit: boolean;
   drawingName: string;
   editorContainerRef: React.RefObject<HTMLDivElement>;
+  excalidrawAPIRef: React.MutableRefObject<any>;
   initialData: any;
-  isHeaderVisible: boolean;
+  isReady: boolean;
   isHistoryOpen: boolean;
   historyPreview: DrawingSnapshotFull | null;
   historyButtonRef: React.RefObject<HTMLButtonElement>;
@@ -57,6 +64,7 @@ type EditorViewProps = {
   ) => void;
   onCanvasDropCapture: (event: React.DragEvent<HTMLDivElement>) => void;
   onExportClick: () => void;
+  onExportPdfClick: () => void;
   onLibraryChange: (items: readonly any[]) => void;
   onNavigateHome: () => void;
   onNewNameChange: (value: string) => void;
@@ -72,9 +80,62 @@ type EditorViewProps = {
   isShareOpen: boolean;
   onCloseShare: () => void;
   onHistoryOpen: () => void;
-  onToggleAutoHide: () => void;
   onToggleTheme: () => void;
+  isMinimapOpen: boolean;
+  onToggleMinimap: () => void;
+  onZoomToFitAll: () => void;
+  pressureMode: PressureMode;
+  pressureSensitivity: number;
+  penModeEnabled: boolean;
+  onChangePressureMode: (mode: PressureMode) => void;
 };
+
+const PdfFileIcon = ({ size = 20 }: { size?: number }) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 24 24"
+    fill="none"
+    xmlns="http://www.w3.org/2000/svg"
+    aria-hidden="true"
+    className="shrink-0"
+  >
+    <path
+      d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"
+      stroke="currentColor"
+      strokeWidth="1.9"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+    <path
+      d="M14 2v6h6"
+      stroke="currentColor"
+      strokeWidth="1.9"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+    <rect
+      x="4.5"
+      y="12.5"
+      width="15"
+      height="7"
+      rx="1.8"
+      fill="currentColor"
+    />
+    <text
+      x="12"
+      y="17.8"
+      textAnchor="middle"
+      fontSize="5.4"
+      fontWeight="800"
+      fontFamily="Inter, ui-sans-serif, system-ui, sans-serif"
+      letterSpacing="0.3"
+      className="fill-white dark:fill-neutral-900"
+    >
+      PDF
+    </text>
+  </svg>
+);
 
 const CollaboratorAvatar = ({
   user,
@@ -131,13 +192,13 @@ const CollaboratorAvatar = ({
 export const EditorView: React.FC<EditorViewProps> = ({
   id,
   accessLevel,
-  autoHideEnabled,
   autosaveFailing,
   canEdit,
   drawingName,
   editorContainerRef,
+  excalidrawAPIRef,
   initialData,
-  isHeaderVisible,
+  isReady,
   isHistoryOpen,
   historyPreview,
   historyButtonRef,
@@ -158,6 +219,7 @@ export const EditorView: React.FC<EditorViewProps> = ({
   onCanvasChange,
   onCanvasDropCapture,
   onExportClick,
+  onExportPdfClick,
   onLibraryChange,
   onNavigateHome,
   onNewNameChange,
@@ -173,8 +235,14 @@ export const EditorView: React.FC<EditorViewProps> = ({
   isShareOpen,
   onCloseShare,
   onHistoryOpen,
-  onToggleAutoHide,
   onToggleTheme,
+  isMinimapOpen,
+  onToggleMinimap,
+  onZoomToFitAll,
+  pressureMode,
+  pressureSensitivity,
+  penModeEnabled,
+  onChangePressureMode,
 }) => (
   <div
     className="h-screen flex flex-col bg-white dark:bg-neutral-950 overflow-hidden"
@@ -186,12 +254,7 @@ export const EditorView: React.FC<EditorViewProps> = ({
       }
     }}
   >
-    <header
-      className={clsx(
-        "h-16 bg-white dark:bg-neutral-900 border-b border-gray-200 dark:border-neutral-800 flex items-center px-4 justify-between z-10 fixed top-0 left-0 right-0 transition-all duration-300",
-        isHeaderVisible || isShareOpen ? "translate-y-0" : "-translate-y-full",
-      )}
-    >
+    <header className="h-16 bg-white dark:bg-neutral-900 border-b border-gray-200 dark:border-neutral-800 flex items-center px-4 justify-between z-10 fixed top-0 left-0 right-0">
       <div className="flex items-center gap-4">
         <button
           onClick={onBackClick}
@@ -266,24 +329,57 @@ export const EditorView: React.FC<EditorViewProps> = ({
             </button>
           </div>
         ) : null}
+        <div className="h-6 w-px bg-gray-300 dark:bg-gray-700" />
+        <GridControlPopover
+          excalidrawAPIRef={excalidrawAPIRef}
+          isReady={isReady}
+          gridStep={gridStep}
+          onSetGridStep={onSetGridStep}
+        />
         <button
-          onClick={onToggleAutoHide}
-          className="ui-toolbar-button"
-          title={autoHideEnabled ? "Disable auto-hide" : "Enable auto-hide"}
-        >
-          {autoHideEnabled ? (
-            <ChevronUp size={20} />
-          ) : (
-            <ChevronDown size={20} />
+          type="button"
+          onClick={onToggleMinimap}
+          aria-pressed={isMinimapOpen}
+          className={clsx(
+            "ui-toolbar-button",
+            isMinimapOpen &&
+              "bg-indigo-50 text-indigo-600 dark:bg-indigo-950/60 dark:text-indigo-300",
           )}
+          title={isMinimapOpen ? "Hide minimap (Shift+M)" : "Show minimap (Shift+M)"}
+          aria-label={isMinimapOpen ? "Hide minimap" : "Show minimap"}
+        >
+          <MapIcon size={18} />
+        </button>
+        <button
+          type="button"
+          onClick={onToggleTheme}
+          className="ui-toolbar-button"
+          title={
+            theme === "dark"
+              ? "Switch to light mode (Shift+Alt+D)"
+              : "Switch to dark mode (Shift+Alt+D)"
+          }
+          aria-label={
+            theme === "dark" ? "Switch to light mode" : "Switch to dark mode"
+          }
+        >
+          {theme === "dark" ? <Sun size={18} /> : <Moon size={18} />}
         </button>
         <div className="h-6 w-px bg-gray-300 dark:bg-gray-700" />
         <button
           onClick={onExportClick}
           className="ui-toolbar-button"
-          title="Export drawing"
+          title="Export drawing (.excalidraw)"
         >
           <Download size={20} />
+        </button>
+        <button
+          onClick={onExportPdfClick}
+          className="ui-toolbar-button"
+          title="Export as PDF (each Frame becomes a page when 2+ Frames exist)"
+          aria-label="Export as PDF"
+        >
+          <PdfFileIcon size={20} />
         </button>
         <div className="h-6 w-px bg-gray-300 dark:bg-gray-700" />
         <div className="flex items-center">
@@ -329,8 +425,8 @@ export const EditorView: React.FC<EditorViewProps> = ({
         onCanvasDropCapture(event);
       }}
       style={{
-        height: isHeaderVisible ? "calc(100vh - 4rem)" : "100vh",
-        marginTop: isHeaderVisible ? "4rem" : "0",
+        height: "calc(100vh - 4rem)",
+        marginTop: "4rem",
       }}
     >
       {loadError ? (
@@ -365,14 +461,24 @@ export const EditorView: React.FC<EditorViewProps> = ({
             <MainMenu.Item onSelect={onToggleTheme} shortcut="Shift+Alt+D">
               {theme === "dark" ? "Light mode" : "Dark mode"}
             </MainMenu.Item>
+            <MainMenu.Item
+              icon={<MapIcon size={16} />}
+              onSelect={onToggleMinimap}
+              shortcut="⇧M"
+            >
+              {isMinimapOpen ? "Hide minimap" : "Show minimap"}
+            </MainMenu.Item>
             <MainMenu.DefaultItems.SaveAsImage />
+            <MainMenu.Item
+              icon={<FileText size={16} />}
+              onSelect={onExportPdfClick}
+            >
+              Export as PDF
+            </MainMenu.Item>
             <MainMenu.DefaultItems.ClearCanvas />
             <MainMenu.DefaultItems.ChangeCanvasBackground />
             <MainMenu.DefaultItems.Help />
             <MainMenu.Separator />
-            <MainMenu.ItemCustom>
-              <GridStepSelector gridStep={gridStep} onChange={onSetGridStep} />
-            </MainMenu.ItemCustom>
             <MainMenu.ItemCustom>
               <LanguageSelector langCode={langCode} onChange={onSetLangCode} />
             </MainMenu.ItemCustom>
@@ -392,6 +498,26 @@ export const EditorView: React.FC<EditorViewProps> = ({
           langCode={langCode}
         />
       ) : null}
+      <MinimapOverlay
+        excalidrawAPI={excalidrawAPIRef}
+        canvasTheme={theme === "dark" ? "dark" : "light"}
+        isReady={isReady}
+        isHistoryOpen={isHistoryOpen}
+        isMinimapOpen={isMinimapOpen}
+        onCloseMinimap={onToggleMinimap}
+        onZoomToFitAll={onZoomToFitAll}
+      />
+      <PenPressureRuntime
+        containerRef={editorContainerRef}
+        excalidrawAPI={excalidrawAPIRef}
+        canEdit={canEdit}
+        isReady={isReady}
+        isHistoryOpen={isHistoryOpen}
+        pressureMode={pressureMode}
+        sensitivity={pressureSensitivity}
+        penModeEnabled={penModeEnabled}
+        onChangeMode={onChangePressureMode}
+      />
       <Toaster position="bottom-center" />
     </div>
   </div>

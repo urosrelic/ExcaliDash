@@ -1,12 +1,11 @@
 import {
   Archive,
   CopyPlus,
-  PanelLeft,
-  Eye,
-  EyeOff,
   Languages,
+  Loader2,
   Monitor,
   Moon,
+  PanelLeft,
   Sun,
   Zap,
   ZapOff,
@@ -27,8 +26,24 @@ import {
   normalizeImageCompressionThreshold,
 } from "../../utils/imageCompressionSettings";
 
+export type BackupExportProgress = {
+  phase: "preparing" | "downloading";
+  loaded: number;
+  total?: number;
+};
+
+const formatExportBytes = (bytes: number): string => {
+  if (bytes < 1024) return `${bytes} B`;
+  const kb = bytes / 1024;
+  if (kb < 1024) return `${kb.toFixed(0)} KB`;
+  const mb = kb / 1024;
+  if (mb < 1024) return `${mb.toFixed(1)} MB`;
+  return `${(mb / 1024).toFixed(2)} GB`;
+};
+
 type SettingsMainGridProps = {
   exportBackup: () => void;
+  exportProgress?: BackupExportProgress | null;
   theme: "light" | "dark";
   themePreference: api.ThemePreference;
   onThemePreferenceChange: (preference: api.ThemePreference) => void;
@@ -36,8 +51,6 @@ type SettingsMainGridProps = {
   toggleImageCompression: () => void;
   imageCompressionThresholdMb: number;
   onImageCompressionThresholdChange: (value: number) => void;
-  editorAutoHide: boolean;
-  onEditorAutoHideChange: (enabled: boolean) => void;
   compactSidebar: boolean;
   onCompactSidebarChange: (enabled: boolean) => void;
   appendDroppedDrawings: boolean;
@@ -52,6 +65,7 @@ type SettingsMainGridProps = {
 
 export const SettingsMainGrid = ({
   exportBackup,
+  exportProgress,
   theme,
   themePreference,
   onThemePreferenceChange,
@@ -59,8 +73,6 @@ export const SettingsMainGrid = ({
   toggleImageCompression,
   imageCompressionThresholdMb,
   onImageCompressionThresholdChange,
-  editorAutoHide,
-  onEditorAutoHideChange,
   compactSidebar,
   onCompactSidebarChange,
   appendDroppedDrawings,
@@ -122,21 +134,6 @@ export const SettingsMainGrid = ({
             { value: "dark", label: "Dark", icon: <Moon size={14} /> },
             { value: "system", label: "System", icon: <Monitor size={14} /> },
           ]}
-        />
-      </SettingsRow>
-
-      <SettingsRow
-        icon={editorAutoHide ? <EyeOff size={20} /> : <Eye size={20} />}
-        tileClassName="border-black bg-cyan-400 text-black dark:border-neutral-700 dark:bg-cyan-400 dark:text-black"
-        title="Auto-hide editor header"
-        description={
-          editorAutoHide ? "Hide by default" : "Keep visible by default"
-        }
-      >
-        <PlayfulSwitch
-          checked={editorAutoHide}
-          onChange={onEditorAutoHideChange}
-          ariaLabel="Toggle editor header auto-hide default"
         />
       </SettingsRow>
 
@@ -216,9 +213,56 @@ export const SettingsMainGrid = ({
         icon={<Archive size={20} />}
         tileClassName="border-black bg-indigo-400 text-black dark:border-neutral-700 dark:bg-indigo-400 dark:text-black"
         title="Export backup"
+        description={
+          exportProgress ? (
+            <div className="mt-1.5 w-full max-w-xs">
+              <div className="mb-1 flex items-center justify-between text-xs font-medium text-slate-600 dark:text-neutral-300 tabular-nums">
+                <span>
+                  {exportProgress.phase === "preparing"
+                    ? "Preparing backup…"
+                    : `Downloading… ${formatExportBytes(exportProgress.loaded)}${exportProgress.total ? ` / ${formatExportBytes(exportProgress.total)}` : ""}`}
+                </span>
+                {exportProgress.total && exportProgress.total > 0 ? (
+                  <span>
+                    {Math.min(
+                      100,
+                      Math.round(
+                        (exportProgress.loaded / exportProgress.total) * 100,
+                      ),
+                    )}
+                    %
+                  </span>
+                ) : null}
+              </div>
+              <div className="h-2 w-full overflow-hidden rounded-full border border-black/20 bg-slate-200 dark:border-neutral-700 dark:bg-neutral-800">
+                {exportProgress.total && exportProgress.total > 0 ? (
+                  <div
+                    className="h-full rounded-full bg-indigo-500 transition-[width] duration-150 ease-out"
+                    style={{
+                      width: `${Math.min(100, (exportProgress.loaded / exportProgress.total) * 100)}%`,
+                    }}
+                  />
+                ) : (
+                  <div className="h-full w-full animate-pulse rounded-full bg-indigo-500/80" />
+                )}
+              </div>
+            </div>
+          ) : undefined
+        }
       >
-        <button onClick={exportBackup} className={settingsPrimaryButtonClass}>
-          Export
+        <button
+          onClick={exportBackup}
+          disabled={Boolean(exportProgress)}
+          className={`${settingsPrimaryButtonClass} inline-flex items-center gap-2 disabled:cursor-not-allowed disabled:opacity-60`}
+        >
+          {exportProgress ? (
+            <>
+              <Loader2 size={16} className="animate-spin" />
+              Exporting…
+            </>
+          ) : (
+            "Export"
+          )}
         </button>
       </SettingsRow>
 

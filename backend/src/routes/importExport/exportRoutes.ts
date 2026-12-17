@@ -1,5 +1,5 @@
+import { Readable } from "node:stream";
 import { ZipArchive } from "archiver";
-import { Prisma } from "../../generated/client";
 import {
   RegisterImportExportDeps,
   assertSafeArchivePath,
@@ -13,7 +13,18 @@ import {
   embedDrawingFilesForExport,
   MissingBackupImagesError,
 } from "./exportFiles";
-import { decodeSnapshotPayload } from "../../snapshots/snapshotCodec";
+import { decodeSnapshotField } from "../../snapshots/snapshotCodec";
+
+const safeRawJson = (
+  raw: string | null | undefined,
+  fallback: "[]" | "{}",
+): string => {
+  const trimmed = raw?.trim();
+  if (!trimmed) return fallback;
+  return trimmed[0] === fallback[0] ? trimmed : fallback;
+};
+
+const SNAPSHOT_VALIDATE_BATCH_SIZE = 25;
 
 export const registerExcalidashExportRoute = (
   deps: RegisterImportExportDeps,
@@ -45,9 +56,14 @@ export const registerExcalidashExportRoute = (
       const exportedAt = new Date().toISOString();
       const drawings = await prisma.drawing.findMany({
         where: { userId: req.user.id },
-        include: {
-          collection: true,
-          snapshots: { orderBy: { createdAt: "asc" } },
+        select: {
+          id: true,
+          name: true,
+          collectionId: true,
+          version: true,
+          createdAt: true,
+          updatedAt: true,
+          _count: { select: { snapshots: true } },
         },
       });
       const userCollections = await prisma.collection.findMany({
@@ -90,11 +106,9 @@ export const registerExcalidashExportRoute = (
         folderByCollectionId.set(collection.id, folder);
       }
 
-      type DrawingWithCollection = Prisma.DrawingGetPayload<{
-        include: { collection: true };
-      }>;
+      type DrawingManifestSource = (typeof drawings)[number];
       const drawingsManifest = drawings.map(
-        (drawing: DrawingWithCollection) => {
+        (drawing: DrawingManifestSource) => {
           const folder = drawing.collectionId
             ? folderByCollectionId.get(drawing.collectionId) ||
               unorganizedFolder
@@ -152,80 +166,86 @@ export const registerExcalidashExportRoute = (
         missingImages: [] as { drawingId: string; fileId: string }[],
       };
 
-      // Finish all fallible image bundling before starting the response. A
-      // missing managed image must fail the backup, not leave a partial ZIP.
-      const exportedFilesByDrawingId = new Map<
-        string,
-        Record<string, unknown>
-      >();
-      const historyByDrawingId = new Map<string, unknown[]>();
+      const makeMissingReporter = (drawingId: string) => (fileId: string) =>
+        missingImages.set(JSON.stringify([drawingId, fileId]), {
+          drawingId,
+          fileId,
+        });
+
+      const loadStoredFiles = (drawingId: string) =>
+        prisma.drawingFile.findMany({
+          where: { drawingId },
+          select: {
+            fileId: true,
+            mimeType: true,
+            storage: true,
+            s3Key: true,
+            data: true,
+          },
+        });
+
+      const snapshotIdsByDrawingId = new Map<string, string[]>();
+
+      // Pass 1: finish all fallible image bundling before starting the
+      // response. A missing managed image must fail the backup, not leave a
+      // partial ZIP. Only image metadata (`files`) is loaded here; elements
+      // and appState stay untouched so memory stays bounded.
       try {
         for (const drawing of drawings) {
-          const reportMissing = (fileId: string) =>
-            missingImages.set(JSON.stringify([drawing.id, fileId]), {
-              drawingId: drawing.id,
-              fileId,
-            });
-          const storedFiles = await prisma.drawingFile.findMany({
-            where: { drawingId: drawing.id },
-            select: {
-              fileId: true,
-              mimeType: true,
-              storage: true,
-              s3Key: true,
-              data: true,
-            },
-          });
+          const reportMissing = recovery
+            ? makeMissingReporter(drawing.id)
+            : undefined;
+          const [scene, storedFiles] = await Promise.all([
+            prisma.drawing.findUnique({
+              where: { id: drawing.id },
+              select: { files: true },
+            }),
+            loadStoredFiles(drawing.id),
+          ]);
           const managedDataUrls = new Map<string, string>();
-          const liveFiles = await embedDrawingFilesForExport(
-            parseJsonField(drawing.files, {} as Record<string, unknown>),
+          await embedDrawingFilesForExport(
+            parseJsonField(scene?.files, {} as Record<string, unknown>),
             storedFiles,
-            recovery ? reportMissing : undefined,
+            reportMissing,
             managedDataUrls,
           );
-          exportedFilesByDrawingId.set(drawing.id, liveFiles);
 
-          // A snapshot can reuse the last inline copy of a file in the same drawing.
-          const bundledDataUrls = new Map<string, string>();
-          for (const [fileId, file] of Object.entries(liveFiles)) {
-            const dataURL = (file as { dataURL?: unknown } | null)?.dataURL;
-            if (typeof dataURL === "string" && dataURL.startsWith("data:"))
-              bundledDataUrls.set(fileId, dataURL);
+          if (drawing._count.snapshots === 0) {
+            snapshotIdsByDrawingId.set(drawing.id, []);
+            continue;
           }
-          const history = [];
-          for (const raw of drawing.snapshots) {
-            const snapshot = decodeSnapshotPayload(raw);
-            const files = await embedDrawingFilesForExport(
-              JSON.parse(snapshot.files),
-              storedFiles,
-              recovery ? reportMissing : undefined,
-              managedDataUrls,
+          const orderedIds = (
+            await prisma.drawingSnapshot.findMany({
+              where: { drawingId: drawing.id },
+              orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+              select: { id: true },
+            })
+          ).map((row) => row.id);
+          snapshotIdsByDrawingId.set(drawing.id, orderedIds);
+
+          for (
+            let i = 0;
+            i < orderedIds.length;
+            i += SNAPSHOT_VALIDATE_BATCH_SIZE
+          ) {
+            const batchIds = orderedIds.slice(
+              i,
+              i + SNAPSHOT_VALIDATE_BATCH_SIZE,
             );
-            const sharedFileIds: string[] = [];
-            for (const [fileId, file] of Object.entries(files)) {
-              if (!file || typeof file !== "object" || Array.isArray(file))
-                continue;
-              const { dataURL, ...metadata } = file as Record<string, unknown>;
-              if (typeof dataURL !== "string" || !dataURL.startsWith("data:"))
-                continue;
-              if (bundledDataUrls.get(fileId) === dataURL) {
-                files[fileId] = metadata;
-                sharedFileIds.push(fileId);
-              } else {
-                bundledDataUrls.set(fileId, dataURL);
-              }
-            }
-            history.push({
-              id: snapshot.id,
-              version: snapshot.version,
-              createdAt: snapshot.createdAt.toISOString(),
-              elements: JSON.parse(snapshot.elements),
-              appState: JSON.parse(snapshot.appState),
-              files,
-              ...(sharedFileIds.length ? { sharedFileIds } : {}),
+            const batch = await prisma.drawingSnapshot.findMany({
+              where: { id: { in: batchIds } },
+              select: { id: true, files: true },
             });
+            for (const raw of batch) {
+              const decodedFiles = decodeSnapshotField(raw.files);
+              await embedDrawingFilesForExport(
+                parseJsonField(decodedFiles, {} as Record<string, unknown>),
+                storedFiles,
+                reportMissing,
+                managedDataUrls,
+              );
+            }
           }
-          historyByDrawingId.set(drawing.id, history);
         }
       } catch (error) {
         if (error instanceof MissingBackupImagesError) {
@@ -244,13 +264,14 @@ export const registerExcalidashExportRoute = (
       }
 
       res.setHeader("X-Excalidash-Missing-Images", String(missingImages.size));
+      res.setHeader("X-Accel-Buffering", "no");
       res.setHeader("Content-Type", "application/zip");
       res.setHeader(
         "Content-Disposition",
         `attachment; filename="${missingImages.size ? filename.replace("backup-", "recovery-") : filename}"`,
       );
 
-      const archive = new ZipArchive({ zlib: { level: 9 } });
+      const archive = new ZipArchive({ zlib: { level: 6 } });
       const abortArchive = () => {
         try {
           archive.abort();
@@ -281,31 +302,157 @@ export const registerExcalidashExportRoute = (
       const drawingsManifestById = new Map(
         drawingsManifest.map((d) => [d.id, d]),
       );
-      for (const drawing of drawings) {
-        const meta = drawingsManifestById.get(drawing.id);
-        if (!meta) continue;
-        const files = exportedFilesByDrawingId.get(drawing.id)!;
-        const excalidashMeta = {
-          drawingId: drawing.id,
-          collectionId: drawing.collectionId ?? null,
-          exportedAt,
-          history: historyByDrawingId.get(drawing.id),
-        };
-        const drawingData = {
-          type: "excalidraw" as const,
-          version: 2 as const,
-          source: exportSource,
-          elements: parseJsonField(drawing.elements, [] as unknown[]),
-          appState: parseJsonField(
-            drawing.appState,
-            {} as Record<string, unknown>,
-          ),
-          files,
-          excalidash: excalidashMeta,
-        };
-        archive.append(JSON.stringify(drawingData, null, 2), {
-          name: meta.filePath,
+      let archiveFailed: Error | null = null;
+      archive.on("error", (err) => {
+        archiveFailed = err instanceof Error ? err : new Error(String(err));
+      });
+      // Stream a single drawing's JSON directly into the ZIP entry, reading
+      // one snapshot at a time and emitting raw stored JSON strings for
+      // `elements` and `appState` so large histories never exceed the V8 heap
+      // or max string length.
+      async function* streamDrawingJson(
+        drawing: DrawingManifestSource,
+      ): AsyncGenerator<string, void, void> {
+        const reportMissing = recovery
+          ? makeMissingReporter(drawing.id)
+          : undefined;
+        const storedFiles = await loadStoredFiles(drawing.id);
+        const managedDataUrls = new Map<string, string>();
+        // A snapshot can reuse the last inline copy of a file in the same drawing.
+        const bundledDataUrls = new Map<string, string>();
+
+        {
+          const scene = await prisma.drawing.findUnique({
+            where: { id: drawing.id },
+            select: { elements: true, appState: true, files: true },
+          });
+          const liveFiles = await embedDrawingFilesForExport(
+            parseJsonField(scene?.files, {} as Record<string, unknown>),
+            storedFiles,
+            reportMissing,
+            managedDataUrls,
+          );
+          for (const [fileId, file] of Object.entries(liveFiles)) {
+            const dataURL = (file as { dataURL?: unknown } | null)?.dataURL;
+            if (typeof dataURL === "string" && dataURL.startsWith("data:"))
+              bundledDataUrls.set(fileId, dataURL);
+          }
+          yield `{"type":"excalidraw","version":2,"source":${JSON.stringify(exportSource)},"elements":`;
+          yield safeRawJson(scene?.elements, "[]");
+          yield `,"appState":`;
+          yield safeRawJson(scene?.appState, "{}");
+          yield `,"files":${JSON.stringify(liveFiles)}`;
+          yield `,"excalidash":{"drawingId":${JSON.stringify(drawing.id)},"collectionId":${JSON.stringify(drawing.collectionId ?? null)},"exportedAt":${JSON.stringify(exportedAt)},"history":[`;
+        }
+
+        const snapshotIds = snapshotIdsByDrawingId.get(drawing.id) ?? [];
+        let isFirst = true;
+        for (const snapshotId of snapshotIds) {
+          const raw = await prisma.drawingSnapshot.findUnique({
+            where: { id: snapshotId },
+            select: {
+              id: true,
+              version: true,
+              createdAt: true,
+              elements: true,
+              appState: true,
+              files: true,
+            },
+          });
+          if (!raw) continue;
+          const files = await embedDrawingFilesForExport(
+            parseJsonField(
+              decodeSnapshotField(raw.files),
+              {} as Record<string, unknown>,
+            ),
+            storedFiles,
+            reportMissing,
+            managedDataUrls,
+          );
+          const sharedFileIds: string[] = [];
+          for (const [fileId, file] of Object.entries(files)) {
+            if (!file || typeof file !== "object" || Array.isArray(file))
+              continue;
+            const { dataURL, ...metadata } = file as Record<string, unknown>;
+            if (typeof dataURL !== "string" || !dataURL.startsWith("data:"))
+              continue;
+            if (bundledDataUrls.get(fileId) === dataURL) {
+              files[fileId] = metadata;
+              sharedFileIds.push(fileId);
+            } else {
+              bundledDataUrls.set(fileId, dataURL);
+            }
+          }
+          yield `${isFirst ? "" : ","}{"id":${JSON.stringify(raw.id)},"version":${JSON.stringify(raw.version)},"createdAt":${JSON.stringify(raw.createdAt.toISOString())},"elements":`;
+          yield safeRawJson(decodeSnapshotField(raw.elements), "[]");
+          yield `,"appState":`;
+          yield safeRawJson(decodeSnapshotField(raw.appState), "{}");
+          yield `,"files":${JSON.stringify(files)}`;
+          if (sharedFileIds.length) {
+            yield `,"sharedFileIds":${JSON.stringify(sharedFileIds)}`;
+          }
+          yield `}`;
+          isFirst = false;
+        }
+
+        yield `]}}`;
+      }
+
+      // Wait until archiver has consumed an entry (which also respects
+      // response backpressure) before starting the next drawing.
+      const appendStreamAndDrain = (stream: Readable, name: string) =>
+        new Promise<void>((resolve, reject) => {
+          if (archiveFailed) {
+            stream.destroy();
+            return reject(archiveFailed);
+          }
+          const onEntry = (entry?: { name?: string }) => {
+            if (entry?.name && entry.name !== name) return;
+            cleanup();
+            resolve();
+          };
+          const onError = (err: unknown) => {
+            cleanup();
+            if (!stream.destroyed) stream.destroy();
+            reject(err);
+          };
+          const onClose = () => {
+            if (res.writableEnded) return;
+            cleanup();
+            if (!stream.destroyed) stream.destroy();
+            reject(new Error("Client closed connection during export"));
+          };
+          const cleanup = () => {
+            archive.off("entry", onEntry);
+            archive.off("error", onError);
+            stream.off("error", onError);
+            res.off("close", onClose);
+          };
+          archive.on("entry", onEntry);
+          archive.on("error", onError);
+          stream.on("error", onError);
+          res.on("close", onClose);
+          archive.append(stream, { name });
         });
+
+      // Pass 2: stream each drawing one at a time.
+      try {
+        for (const drawing of drawings) {
+          const meta = drawingsManifestById.get(drawing.id);
+          if (!meta) continue;
+          const entryStream = Readable.from(streamDrawingJson(drawing), {
+            objectMode: false,
+            highWaterMark: 64 * 1024,
+          });
+          await appendStreamAndDrain(entryStream, meta.filePath);
+        }
+      } catch (error) {
+        // Headers are already sent; a failure here can only truncate the ZIP.
+        console.error("Export streaming failed:", error);
+        abortArchive();
+        if (!res.destroyed)
+          res.destroy(error instanceof Error ? error : undefined);
+        return;
       }
 
       const readme = `ExcaliDash Backup (.excalidash)
@@ -322,7 +469,7 @@ FormatVersion: 1
 BackendVersion: ${getBackendVersion()}
 Collections: ${collectionsToExport.length}
 Drawings: ${drawings.length}
-History snapshots: ${drawings.reduce((count, drawing) => count + drawing.snapshots.length, 0)}
+History snapshots: ${drawings.reduce((count, drawing) => count + drawing._count.snapshots, 0)}
 Missing images: ${missingImages.size}
 ${missingImages.size ? "WARNING: Some image bytes were already missing from storage. Their original references are preserved, but this backup cannot recover those images. See missingImages in the manifest.\n" : ""}
 History is included in each drawing's excalidash.history field. Restore with a version of ExcaliDash that supports backup history; older importers ignore it.

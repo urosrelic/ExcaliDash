@@ -6,7 +6,10 @@ import type { Collection } from "../types";
 import { useTheme } from "../context/ThemeContext";
 import { useAuth } from "../context/AuthContext";
 import { usePreference } from "../context/PreferencesContext";
-import { SettingsMainGrid } from "./settings/SettingsMainGrid";
+import {
+  SettingsMainGrid,
+  type BackupExportProgress,
+} from "./settings/SettingsMainGrid";
 import { AdvancedSettings } from "./settings/AdvancedSettings";
 import { SettingsConfirmModals } from "./settings/SettingsConfirmModals";
 import { ApiKeysCard } from "./profile/ApiKeysCard";
@@ -28,10 +31,6 @@ export const Settings: React.FC = () => {
   const navigate = useNavigate();
   const { theme, themePreference, setThemePreference } = useTheme();
   const { authEnabled, user, authMode } = useAuth();
-  const [editorAutoHide, setEditorAutoHide] = usePreference(
-    "editorAutoHide",
-    false,
-  );
   const [compactSidebar, setCompactSidebar] = usePreference(
     "compactSidebar",
     true,
@@ -61,6 +60,8 @@ export const Settings: React.FC = () => {
     message: React.ReactNode;
   }>({ isOpen: false, message: "" });
   const [legacyDbImportLoading, setLegacyDbImportLoading] = useState(false);
+  const [exportProgress, setExportProgress] =
+    useState<BackupExportProgress | null>(null);
   const [authToggleLoading, setAuthToggleLoading] = useState(false);
   const [authToggleError, setAuthToggleError] = useState<string | null>(null);
   const [authToggleConfirm, setAuthToggleConfirm] = useState<{
@@ -202,10 +203,24 @@ export const Settings: React.FC = () => {
     setAuthToggleConfirm({ isOpen: true, nextEnabled: !authEnabled });
   };
   const exportBackup = async (recovery = false) => {
+    if (exportProgress) return;
+    setExportProgress({ phase: "preparing", loaded: 0 });
     try {
       const response = await api.api.get("/export/excalidash", {
         responseType: "blob",
         params: recovery ? { recovery: "1" } : undefined,
+        onDownloadProgress: (event) => {
+          const loaded = event.loaded ?? 0;
+          const total =
+            typeof event.total === "number" && event.total > 0
+              ? event.total
+              : undefined;
+          setExportProgress({
+            phase: loaded > 0 ? "downloading" : "preparing",
+            loaded,
+            total,
+          });
+        },
       });
       const blob = new Blob([response.data], { type: "application/zip" });
       const url = window.URL.createObjectURL(blob);
@@ -254,6 +269,8 @@ export const Settings: React.FC = () => {
         canRecover,
         recovered: false,
       });
+    } finally {
+      setExportProgress(null);
     }
   };
   const verifyBackupFile = async (file: File) => {
@@ -406,6 +423,7 @@ export const Settings: React.FC = () => {
         <div>
           <SettingsMainGrid
             exportBackup={() => void exportBackup()}
+            exportProgress={exportProgress}
             theme={theme}
             themePreference={themePreference}
             onThemePreferenceChange={setThemePreference}
@@ -413,8 +431,6 @@ export const Settings: React.FC = () => {
             toggleImageCompression={toggleImageCompression}
             imageCompressionThresholdMb={imageCompressionThresholdMb}
             onImageCompressionThresholdChange={updateImageCompressionThreshold}
-            editorAutoHide={editorAutoHide}
-            onEditorAutoHideChange={setEditorAutoHide}
             compactSidebar={compactSidebar}
             onCompactSidebarChange={setCompactSidebar}
             appendDroppedDrawings={appendDroppedDrawings}

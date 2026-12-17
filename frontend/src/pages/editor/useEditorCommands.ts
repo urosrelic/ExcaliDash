@@ -4,6 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import * as api from "../../api";
 import { exportFromEditor } from "../../utils/exportUtils";
+import { exportFromEditorToPdf } from "../../utils/pdfExport";
 import {
   applyUploadedFileRefs,
   getPersistedAppState,
@@ -58,7 +59,6 @@ type EditorCommandRefs = {
 };
 
 type UseEditorCommandsParams = {
-  autoHideEnabled: boolean;
   canEdit: boolean;
   drawingId: string | undefined;
   drawingName: string;
@@ -79,16 +79,13 @@ type UseEditorCommandsParams = {
     options?: { suppressErrors?: boolean; onlyIfDirty?: boolean },
   ) => Promise<void>;
   flushBroadcastChanges: () => void;
-  setAutoHideEnabled: (enabled: boolean) => void;
   setDrawingName: (name: string) => void;
-  setIsHeaderVisible: (visible: boolean) => void;
   setIsRenaming: (isRenaming: boolean) => void;
   setIsSavingOnLeave: (isSaving: boolean) => void;
   setNewName: (name: string) => void;
 };
 
 export const useEditorCommands = ({
-  autoHideEnabled,
   canEdit,
   drawingId,
   drawingName,
@@ -98,9 +95,7 @@ export const useEditorCommands = ({
   newName,
   refs,
   resolveSafeSnapshot,
-  setAutoHideEnabled,
   setDrawingName,
-  setIsHeaderVisible,
   setIsRenaming,
   setIsSavingOnLeave,
   setNewName,
@@ -388,10 +383,37 @@ export const useEditorCommands = ({
     }
   }, [drawingId, drawingName, refs]);
 
-  const handleToggleAutoHide = useCallback(() => {
-    setAutoHideEnabled(!autoHideEnabled);
-    setIsHeaderVisible(true);
-  }, [autoHideEnabled, setAutoHideEnabled, setIsHeaderVisible]);
+  const handleExportPdfClick = useCallback(async () => {
+    if (!refs.excalidrawAPI.current || !drawingId) return;
+    const elements =
+      refs.excalidrawAPI.current.getSceneElementsIncludingDeleted();
+    const appState = refs.excalidrawAPI.current.getAppState();
+    const files = refs.excalidrawAPI.current.getFiles() || {};
+    const toastId = toast.loading("Generating PDF...");
+    try {
+      const pageCount = await exportFromEditorToPdf(
+        drawingId,
+        drawingName,
+        elements,
+        appState,
+        files,
+        { darkMode: Boolean(appState?.exportWithDarkMode) },
+      );
+      toast.success(
+        pageCount > 1
+          ? `Exported PDF (${pageCount} pages)`
+          : "Exported PDF",
+        { id: toastId },
+      );
+    } catch (error) {
+      console.error("Failed to export PDF", error);
+      const message =
+        error instanceof Error && error.message.includes("empty")
+          ? "Drawing is empty — add elements before exporting PDF."
+          : "Failed to export PDF. Please try again.";
+      toast.error(message, { id: toastId });
+    }
+  }, [drawingId, drawingName, refs]);
 
   const handleRenameStart = useCallback(() => {
     if (!canEdit) return;
@@ -403,8 +425,8 @@ export const useEditorCommands = ({
     handleBackClick,
     handleBackIntent,
     handleExportClick,
+    handleExportPdfClick,
     handleRenameStart,
     handleRenameSubmit,
-    handleToggleAutoHide,
   };
 };

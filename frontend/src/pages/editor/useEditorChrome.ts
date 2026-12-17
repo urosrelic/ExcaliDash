@@ -1,71 +1,14 @@
-import { useEffect, useState } from "react";
-import throttle from "lodash/throttle";
+import { useEffect } from "react";
 
 type UseEditorChromeOptions = {
   drawingName: string;
-  autoHideEnabled: boolean;
-  isRenaming: boolean;
-  isShareOpen: boolean;
 };
 
-export const useEditorChrome = ({
-  drawingName,
-  autoHideEnabled,
-  isRenaming,
-  isShareOpen,
-}: UseEditorChromeOptions) => {
-  const [isHeaderVisible, setIsHeaderVisible] = useState(true);
-
+export const useEditorChrome = ({ drawingName }: UseEditorChromeOptions) => {
   useEffect(() => {
     document.title = `${drawingName} - ExcaliDash`;
     return () => {
       document.title = "ExcaliDash";
     };
   }, [drawingName]);
-
-  useEffect(() => {
-    if (!autoHideEnabled || isRenaming || isShareOpen) {
-      setIsHeaderVisible(true);
-      return;
-    }
-
-    let hideTimeout: ReturnType<typeof setTimeout> | null = null;
-    let isInTriggerZone = false;
-
-    const handleMouseMove = throttle((e: MouseEvent) => {
-      const wasInTriggerZone = isInTriggerZone;
-      isInTriggerZone = e.clientY < 5;
-
-      if (isInTriggerZone) {
-        setIsHeaderVisible(true);
-        if (hideTimeout !== null) {
-          clearTimeout(hideTimeout);
-          hideTimeout = null;
-        }
-      } else if (wasInTriggerZone) {
-        if (hideTimeout !== null) clearTimeout(hideTimeout);
-        hideTimeout = setTimeout(() => {
-          setIsHeaderVisible(false);
-        }, 2000);
-      }
-    }, 100);
-
-    setIsHeaderVisible(true);
-    hideTimeout = setTimeout(() => {
-      setIsHeaderVisible(false);
-    }, 3000);
-
-    window.addEventListener("mousemove", handleMouseMove, { passive: true });
-
-    return () => {
-      window.removeEventListener("mousemove", handleMouseMove);
-      handleMouseMove.cancel();
-      if (hideTimeout !== null) clearTimeout(hideTimeout);
-    };
-  }, [autoHideEnabled, isRenaming, isShareOpen]);
-
-  return {
-    isHeaderVisible,
-    setIsHeaderVisible,
-  };
 };

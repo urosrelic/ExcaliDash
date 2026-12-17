@@ -5,6 +5,7 @@ import {
   Copy,
   Download,
   EyeOff,
+  FileText,
   FolderInput,
   HardDrive,
   Loader2,
@@ -22,6 +23,7 @@ interface DrawingCardContextMenuProps {
   isShared: boolean;
   storageAvailable: boolean;
   isExporting: boolean;
+  isExportingPdf?: boolean;
   exportError: string | null;
   showMoveSubmenu: boolean;
   onShowMoveSubmenu: (show: boolean) => void;
@@ -33,6 +35,7 @@ interface DrawingCardContextMenuProps {
   onHide?: (id: string) => void;
   onManageStorage: () => void;
   onExport: (e: React.MouseEvent) => Promise<void>;
+  onExportPdf?: (e: React.MouseEvent) => Promise<void>;
 }
 
 const SUBMENU_CLOSE_DELAY_MS = 300;
@@ -45,6 +48,7 @@ export const DrawingCardContextMenu: React.FC<DrawingCardContextMenuProps> = ({
   isShared,
   storageAvailable,
   isExporting,
+  isExportingPdf = false,
   exportError,
   showMoveSubmenu,
   onShowMoveSubmenu,
@@ -56,6 +60,7 @@ export const DrawingCardContextMenu: React.FC<DrawingCardContextMenuProps> = ({
   onHide,
   onManageStorage,
   onExport,
+  onExportPdf,
 }) => {
   const closeTimer = useRef<number | null>(null);
 
@@ -168,7 +173,7 @@ export const DrawingCardContextMenu: React.FC<DrawingCardContextMenuProps> = ({
         ) : null}
         <button
           onClick={onExport}
-          disabled={isExporting}
+          disabled={isExporting || isExportingPdf}
           className="ui-menu-item disabled:opacity-50"
         >
           {isExporting ? (
@@ -176,8 +181,22 @@ export const DrawingCardContextMenu: React.FC<DrawingCardContextMenuProps> = ({
           ) : (
             <Download size={14} />
           )}
-          {isExporting ? "Exporting..." : "Export"}
+          {isExporting ? "Exporting..." : "Export (.excalidraw)"}
         </button>
+        {onExportPdf ? (
+          <button
+            onClick={onExportPdf}
+            disabled={isExporting || isExportingPdf}
+            className="ui-menu-item disabled:opacity-50"
+          >
+            {isExportingPdf ? (
+              <Loader2 size={14} className="animate-spin" />
+            ) : (
+              <FileText size={14} />
+            )}
+            {isExportingPdf ? "Exporting PDF..." : "Export as PDF"}
+          </button>
+        ) : null}
         {exportError && (
           <div className="mx-1 my-1 rounded-lg border-2 border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-semibold text-rose-600 dark:border-rose-800 dark:bg-rose-900/20 dark:text-rose-400">
             {exportError}
