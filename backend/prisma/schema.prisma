@@ -29,6 +29,7 @@ model User {
   apiKeys             ApiKey[]
   auditLogs           AuditLog[]
   chatGptConnection   ChatGptConnection?
+  googleDriveBackup   GoogleDriveBackup?
   createdAt           DateTime            @default(now())
   updatedAt           DateTime            @updatedAt
 }
@@ -78,6 +79,27 @@ model ChatGptAuthState {
   createdAt    DateTime @default(now())
 
   @@index([userId])
+}
+
+model GoogleDriveBackup {
+  userId                String    @id
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accountEmail          String?
+  refreshTokenEncrypted String
+  accessTokenEncrypted  String?
+  accessTokenExpiresAt  DateTime?
+  folderId              String?
+  schedule              String    @default("off")
+  includeHistory        Boolean   @default(false)
+  retentionCount        Int       @default(5)
+  lastBackupAt          DateTime?
+  lastBackupFileName    String?
+  lastBackupSizeBytes   Int?
+  lastBackupStatus      String?
+  lastBackupError       String?
+  needsReconnect        Boolean   @default(false)
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
 }
 
 model Collection {

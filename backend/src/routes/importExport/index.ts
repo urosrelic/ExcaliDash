@@ -1,10 +1,12 @@
 import { registerExcalidashImportRoutes } from "./excalidashImportRoutes";
 import { registerExcalidashExportRoute } from "./exportRoutes";
+import { registerGoogleDriveBackupRoutes } from "./googleDriveRoutes";
 import { registerLegacySqliteImportRoutes } from "./legacySqliteImportRoutes";
 import { RegisterImportExportDeps } from "./shared";
 
 export const registerImportExportRoutes = (deps: RegisterImportExportDeps) => {
   registerExcalidashExportRoute(deps);
+  registerGoogleDriveBackupRoutes(deps);
   registerExcalidashImportRoutes(deps);
   registerLegacySqliteImportRoutes(deps);
 };

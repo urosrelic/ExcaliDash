@@ -11,6 +11,7 @@ import {
   type BackupExportEstimate,
   type BackupExportProgress,
 } from "./settings/SettingsMainGrid";
+import { GoogleDriveBackupCard } from "./settings/GoogleDriveBackupCard";
 import { AdvancedSettings } from "./settings/AdvancedSettings";
 import { SettingsConfirmModals } from "./settings/SettingsConfirmModals";
 import { ApiKeysCard } from "./profile/ApiKeysCard";
@@ -494,6 +495,9 @@ export const Settings: React.FC = () => {
               void checkForUpdates(next);
             }}
             onCheckForUpdates={() => void checkForUpdates(updateChannel)}
+          />
+          <GoogleDriveBackupCard
+            enabled={authEnabled === false || Boolean(user)}
           />
         </div>{" "}
         <AdvancedSettings

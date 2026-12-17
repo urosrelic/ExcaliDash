@@ -29,6 +29,7 @@ import { createAuthRouter } from "./auth";
 import { logAuditEvent } from "./utils/audit";
 import { registerDashboardRoutes } from "./routes/dashboard";
 import { registerImportExportRoutes } from "./routes/importExport";
+import { startGoogleDriveBackupScheduler } from "./routes/importExport/googleDriveRoutes";
 import { registerSystemRoutes } from "./routes/system";
 import { registerFileRoutes } from "./routes/files";
 import { registerStorageRoutes } from "./routes/storage";
@@ -700,12 +701,18 @@ if (isMain) {
     60 * 60 * 1000,
   );
   snapshotCleanupTimer.unref();
+  const stopGoogleDriveScheduler = startGoogleDriveBackupScheduler({
+    prisma,
+    getBackendVersion,
+    parseJsonField,
+  });
   let shuttingDown = false;
   const gracefulShutdown = (signal: string) => {
     if (shuttingDown) return;
     shuttingDown = true;
     console.log(`[shutdown] Received ${signal}, shutting down gracefully`);
     clearInterval(snapshotCleanupTimer);
+    stopGoogleDriveScheduler();
     const forceExit = setTimeout(() => {
       console.error("[shutdown] Forced exit after timeout");
       process.exit(1);
