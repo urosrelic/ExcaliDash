@@ -276,6 +276,19 @@ const fetchDriveEmail = async (accessToken: string): Promise<string | null> => {
   }
 };
 
+const findExistingBackupFolder = async (
+  accessToken: string,
+): Promise<string | null> => {
+  const q = `name = '${BACKUP_FOLDER_NAME}' and mimeType = 'application/vnd.google-apps.folder' and trashed = false`;
+  const search = await fetch(
+    `${GOOGLE_DRIVE_API}/files?q=${encodeURIComponent(q)}&orderBy=createdTime%20asc&fields=files(id)&pageSize=1`,
+    { headers: { Authorization: `Bearer ${accessToken}` } },
+  );
+  if (!search.ok) return null;
+  const list = (await search.json()) as { files?: Array<{ id: string }> };
+  return list.files?.[0]?.id ?? null;
+};
+
 const ensureBackupFolder = async (
   prisma: RegisterImportExportDeps["prisma"],
   userId: string,
@@ -293,21 +306,13 @@ const ensureBackupFolder = async (
     }
   }
 
-  const q = `name = '${BACKUP_FOLDER_NAME}' and mimeType = 'application/vnd.google-apps.folder' and trashed = false`;
-  const search = await fetch(
-    `${GOOGLE_DRIVE_API}/files?q=${encodeURIComponent(q)}&fields=files(id)&pageSize=1`,
-    { headers: { Authorization: `Bearer ${accessToken}` } },
-  );
-  if (search.ok) {
-    const list = (await search.json()) as { files?: Array<{ id: string }> };
-    const foundId = list.files?.[0]?.id;
-    if (foundId) {
-      await prisma.googleDriveBackup.update({
-        where: { userId },
-        data: { folderId: foundId },
-      });
-      return foundId;
-    }
+  const foundId = await findExistingBackupFolder(accessToken);
+  if (foundId) {
+    await prisma.googleDriveBackup.update({
+      where: { userId },
+      data: { folderId: foundId },
+    });
+    return foundId;
   }
 
   const create = await fetch(`${GOOGLE_DRIVE_API}/files?fields=id`, {
@@ -562,6 +567,7 @@ export const registerGoogleDriveBackupRoutes = (
     requireAuth,
     asyncHandler(async (req, res) => {
       if (!req.user) return res.status(401).json({ error: "Unauthorized" });
+      res.setHeader("Cache-Control", "no-store");
       const { configured } = getOAuthConfig();
       const record = configured
         ? await prisma.googleDriveBackup.findUnique({
@@ -679,6 +685,11 @@ export const registerGoogleDriveBackupRoutes = (
       }
 
       const email = await fetchDriveEmail(tokenData.access_token);
+      const discoveredFolderId =
+        existing?.folderId ||
+        (await findExistingBackupFolder(tokenData.access_token).catch(
+          () => null,
+        ));
       const expiresAt = new Date(
         Date.now() + Math.max(60, Number(tokenData.expires_in || 3600)) * 1000,
       );
@@ -688,6 +699,7 @@ export const registerGoogleDriveBackupRoutes = (
         create: {
           userId: state.userId,
           accountEmail: email,
+          folderId: discoveredFolderId,
           refreshTokenEncrypted,
           accessTokenEncrypted: encryptSecret(tokenData.access_token),
           accessTokenExpiresAt: expiresAt,
@@ -695,6 +707,7 @@ export const registerGoogleDriveBackupRoutes = (
         },
         update: {
           accountEmail: email ?? existing?.accountEmail ?? null,
+          ...(discoveredFolderId ? { folderId: discoveredFolderId } : {}),
           refreshTokenEncrypted,
           accessTokenEncrypted: encryptSecret(tokenData.access_token),
           accessTokenExpiresAt: expiresAt,
@@ -787,15 +800,25 @@ export const registerGoogleDriveBackupRoutes = (
     requireAuth,
     asyncHandler(async (req, res) => {
       if (!req.user) return res.status(401).json({ error: "Unauthorized" });
+      res.setHeader("Cache-Control", "no-store");
       try {
         const { accessToken, record } = await getValidAccessToken(
           prisma,
           req.user.id,
         );
-        if (!record.folderId) {
-          return res.json({ files: [] });
+        let folderId = record.folderId;
+        if (!folderId) {
+          folderId = await findExistingBackupFolder(accessToken);
+          if (folderId) {
+            await prisma.googleDriveBackup.update({
+              where: { userId: req.user.id },
+              data: { folderId },
+            });
+          } else {
+            return res.json({ files: [] });
+          }
         }
-        const q = `'${record.folderId}' in parents and trashed = false`;
+        const q = `'${folderId}' in parents and trashed = false`;
         const listRes = await fetch(
           `${GOOGLE_DRIVE_API}/files?q=${encodeURIComponent(q)}&orderBy=createdTime%20desc&fields=files(id,name,size,createdTime,webViewLink)&pageSize=20`,
           { headers: { Authorization: `Bearer ${accessToken}` } },

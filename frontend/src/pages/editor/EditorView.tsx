@@ -2,6 +2,7 @@ import React from "react";
 import type { DrawingSnapshotFull } from "../../api";
 import { HistoryPreviewCanvas } from "./HistoryPreviewCanvas";
 import { MinimapOverlay } from "./MinimapOverlay";
+import { StickyNoteTool } from "./StickyNoteTool";
 import {
   PenPressureRuntime,
   type PressureMode,
@@ -517,6 +518,13 @@ export const EditorView: React.FC<EditorViewProps> = ({
         sensitivity={pressureSensitivity}
         penModeEnabled={penModeEnabled}
         onChangeMode={onChangePressureMode}
+      />
+      <StickyNoteTool
+        containerRef={editorContainerRef}
+        excalidrawAPI={excalidrawAPIRef}
+        canEdit={canEdit}
+        isReady={isReady}
+        isHistoryOpen={isHistoryOpen}
       />
       <Toaster position="bottom-center" />
     </div>

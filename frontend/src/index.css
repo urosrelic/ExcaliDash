@@ -247,3 +247,17 @@ html.dark body {
 .dark .drawing-preview [data-preview-raster="true"] {
   filter: invert(100%) hue-rotate(180deg) saturate(1.25);
 }
+
+/* Sticky note tool cursor, hover, and left panel replacement */
+.sticky-note-active .excalidraw__canvas.interactive {
+  cursor: crosshair !important;
+}
+
+[data-sticky-note-slot="true"] > button:not(.sticky-note-tool-selected):hover {
+  background: var(--button-hover-bg, #f1f0ff) !important;
+}
+
+.sticky-note-selected .App-menu_left .selected-shape-actions,
+.sticky-note-selected .App-menu_left .Island {
+  display: none !important;
+}
