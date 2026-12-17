@@ -15,6 +15,7 @@ services:
       - AUTH_MODE=${AUTH_MODE:-local}
       - FILE_UPLOAD_MAX_MB=${FILE_UPLOAD_MAX_MB:-100}
       - UPLOAD_MAX_MB=${UPLOAD_MAX_MB:-512}
+      - SNAPSHOT_MIN_INTERVAL_SECONDS=${SNAPSHOT_MIN_INTERVAL_SECONDS:-180}
       # Keep disabled by default; only enable when a trusted proxy sanitizes forwarded headers.
       - TRUST_PROXY=false
       # Optional for single-instance deployments:

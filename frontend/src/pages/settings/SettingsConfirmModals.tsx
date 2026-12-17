@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type React from "react";
 import { ConfirmModal } from "../../components/ConfirmModal";
 import * as api from "../../api";
@@ -56,6 +57,7 @@ type SettingsConfirmModalsProps = {
   backupImportError: DialogState;
   setBackupImportError: React.Dispatch<React.SetStateAction<DialogState>>;
   setBackupImportLoading: React.Dispatch<React.SetStateAction<boolean>>;
+  onStartBackupImport?: (file: File, includeHistory: boolean) => void;
 };
 
 export const SettingsConfirmModals = ({
@@ -79,8 +81,15 @@ export const SettingsConfirmModals = ({
   exportRecoveryCopy,
   backupImportError,
   setBackupImportError,
-  setBackupImportLoading,
-}: SettingsConfirmModalsProps) => (
+  setBackupImportLoading: _setBackupImportLoading,
+  onStartBackupImport,
+}: SettingsConfirmModalsProps) => {
+  const [importIncludeHistory, setImportIncludeHistory] = useState(true);
+  const formatFileMb = (bytes: number) =>
+    bytes >= 1024 * 1024
+      ? `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+      : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  return (
   <>
     <ConfirmModal
       isOpen={legacyDbImportConfirmation.isOpen}
@@ -237,50 +246,53 @@ export const SettingsConfirmModals = ({
       isOpen={backupImportConfirmation.isOpen}
       title="Import backup?"
       message={
-        backupImportConfirmation.info
-          ? `This will merge ${backupImportConfirmation.info.collections} collection(s) and ${backupImportConfirmation.info.drawings} drawing(s) from a Format v${backupImportConfirmation.info.formatVersion} backup exported at ${backupImportConfirmation.info.exportedAt}.${backupImportConfirmation.info.missingImages ? ` This recovery copy is incomplete: ${backupImportConfirmation.info.missingImages} image(s) have no stored bytes and cannot be restored.` : ""}`
-          : "This will merge the backup into your account."
+        <div className="space-y-3 text-left">
+          <p>
+            This will merge drawings and collections from{" "}
+            <strong className="break-all">
+              {backupImportConfirmation.file?.name || "backup"}
+            </strong>
+            {backupImportConfirmation.file
+              ? ` (${formatFileMb(backupImportConfirmation.file.size)})`
+              : ""}{" "}
+            into your account.
+          </p>
+          <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-slate-200 p-2.5 text-xs select-none dark:border-neutral-700">
+            <input
+              type="checkbox"
+              checked={importIncludeHistory}
+              onChange={(e) => setImportIncludeHistory(e.target.checked)}
+              className="mt-0.5 h-3.5 w-3.5 accent-indigo-500"
+            />
+            <span>
+              <strong className="block text-slate-900 dark:text-white">
+                Include version history
+              </strong>
+              <span className="text-slate-500 dark:text-neutral-400">
+                Uncheck to automatically skip history snapshots during import
+                for a faster restore.
+              </span>
+            </span>
+          </label>
+          <p className="text-xs text-slate-500 dark:text-neutral-400">
+            Upload and import will run in the background — you can keep using
+            ExcaliDash while it finishes.
+          </p>
+        </div>
       }
-      confirmText="Import"
+      confirmText="Start Import"
       cancelText="Cancel"
       isDangerous={false}
-      onConfirm={async () => {
+      onConfirm={() => {
         const file = backupImportConfirmation.file;
-        if (!file) return;
         setBackupImportConfirmation({
-          ...backupImportConfirmation,
           isOpen: false,
+          file: null,
+          info: null,
         });
-        setBackupImportLoading(true);
-        try {
-          const formData = new FormData();
-          formData.append("archive", file);
-          await api.api.post("/import/excalidash", formData, {
-            headers: { "Content-Type": "multipart/form-data" },
-          });
-          setBackupImportConfirmation({
-            isOpen: false,
-            file: null,
-            info: null,
-          });
-          setBackupImportSuccess(true);
-        } catch (err: unknown) {
-          console.error("Backup import failed:", err);
-          let message = "Failed to import backup.";
-          if (api.isAxiosError(err)) {
-            message =
-              err.response?.data?.message ||
-              err.response?.data?.error ||
-              message;
-          }
-          setBackupImportError({ isOpen: true, message });
-          setBackupImportConfirmation({
-            isOpen: false,
-            file: null,
-            info: null,
-          });
-        } finally {
-          setBackupImportLoading(false);
+        if (!file) return;
+        if (onStartBackupImport) {
+          onStartBackupImport(file, importIncludeHistory);
         }
       }}
       onCancel={() =>
@@ -331,4 +343,5 @@ export const SettingsConfirmModals = ({
       onCancel={() => setBackupImportError({ isOpen: false, message: "" })}
     />
   </>
-);
+  );
+};

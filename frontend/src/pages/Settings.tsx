@@ -5,6 +5,7 @@ import * as api from "../api";
 import type { Collection } from "../types";
 import { useTheme } from "../context/ThemeContext";
 import { useAuth } from "../context/AuthContext";
+import { useBackupImport } from "../context/BackupImportContext";
 import { usePreference } from "../context/PreferencesContext";
 import {
   SettingsMainGrid,
@@ -33,6 +34,7 @@ export const Settings: React.FC = () => {
   const navigate = useNavigate();
   const { theme, themePreference, setThemePreference } = useTheme();
   const { authEnabled, user, authMode } = useAuth();
+  const backupImport = useBackupImport();
   const [compactSidebar, setCompactSidebar] = usePreference(
     "compactSidebar",
     true,
@@ -324,45 +326,25 @@ export const Settings: React.FC = () => {
       });
       return;
     }
-    setBackupImportLoading(true);
-    try {
-      const formData = new FormData();
-      formData.append("archive", file);
-      const response = await api.api.post<{
-        valid: boolean;
-        formatVersion: number;
-        exportedAt: string;
-        excalidashBackendVersion: string | null;
-        collections: number;
-        drawings: number;
-        missingImages?: number;
-      }>("/import/excalidash/verify", formData, {
-        headers: { "Content-Type": "multipart/form-data" },
-      });
-      setBackupImportConfirmation({
+    if (backupImport.isBusy) {
+      setBackupImportError({
         isOpen: true,
-        file,
-        info: {
-          formatVersion: response.data.formatVersion,
-          exportedAt: response.data.exportedAt,
-          excalidashBackendVersion:
-            response.data.excalidashBackendVersion ?? null,
-          collections: response.data.collections,
-          drawings: response.data.drawings,
-          missingImages: response.data.missingImages ?? 0,
-        },
+        message: "A backup import is already running in the background.",
       });
-    } catch (err: unknown) {
-      console.error("Backup verify failed:", err);
-      let message = "Failed to verify backup file.";
-      if (api.isAxiosError(err)) {
-        message =
-          err.response?.data?.message || err.response?.data?.error || message;
-      }
-      setBackupImportError({ isOpen: true, message });
-    } finally {
-      setBackupImportLoading(false);
+      return;
     }
+    setBackupImportConfirmation({
+      isOpen: true,
+      file,
+      info: {
+        formatVersion: 1,
+        exportedAt: "",
+        excalidashBackendVersion: null,
+        collections: 0,
+        drawings: 0,
+        missingImages: 0,
+      },
+    });
   };
   const verifyLegacyDbFile = async (file: File) => {
     setLegacyDbImportLoading(true);
@@ -504,7 +486,7 @@ export const Settings: React.FC = () => {
           authEnabled={authEnabled}
           authMode={authMode}
           authToggleLoading={authToggleLoading}
-          backupImportLoading={backupImportLoading}
+          backupImportLoading={backupImportLoading || backupImport.isBusy}
           legacyDbImportLoading={legacyDbImportLoading}
           isManagedAuthMode={isManagedAuthMode}
           user={user}
@@ -553,6 +535,9 @@ export const Settings: React.FC = () => {
           backupImportError={backupImportError}
           setBackupImportError={setBackupImportError}
           setBackupImportLoading={setBackupImportLoading}
+          onStartBackupImport={(file, includeHistory) => {
+            void backupImport.startFileImport(file, includeHistory);
+          }}
         />{" "}
       </div>
     </Layout>

@@ -6,12 +6,14 @@ import {
   ChevronRight,
   Cloud,
   CloudUpload,
+  Download,
   ExternalLink,
   Loader2,
   Unlink,
 } from "lucide-react";
 import { toast } from "sonner";
 import * as api from "../../api";
+import { useBackupImport } from "../../context/BackupImportContext";
 import {
   SettingsCard,
   SettingsRow,
@@ -79,7 +81,9 @@ type GoogleDriveBackupCardProps = {
 export const GoogleDriveBackupCard: React.FC<GoogleDriveBackupCardProps> = ({
   enabled,
 }) => {
+  const backupImport = useBackupImport();
   const [status, setStatus] = useState<GoogleDriveStatus | null>(null);
+  const [confirmRestoreId, setConfirmRestoreId] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState<
     null | "connect" | "backup" | "disconnect" | "save"
   >(null);
@@ -448,8 +452,59 @@ export const GoogleDriveBackupCard: React.FC<GoogleDriveBackupCardProps> = ({
                             </span>
                           ) : null}
                         </div>
-                        <div className="flex shrink-0 items-center gap-3 tabular-nums text-slate-500 dark:text-neutral-400">
+                        <div className="flex shrink-0 items-center gap-2.5 tabular-nums text-slate-500 dark:text-neutral-400">
                           <span>{formatBytes(file.sizeBytes)}</span>
+                          {confirmRestoreId === file.id ? (
+                            <span className="inline-flex items-center gap-1">
+                              <button
+                                type="button"
+                                disabled={backupImport.isBusy}
+                                onClick={() => {
+                                  setConfirmRestoreId(null);
+                                  void backupImport.startDriveRestore(
+                                    file.id,
+                                    file.name,
+                                    true,
+                                  );
+                                }}
+                                className="rounded bg-emerald-600 px-2 py-0.5 font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                              >
+                                With history
+                              </button>
+                              <button
+                                type="button"
+                                disabled={backupImport.isBusy}
+                                onClick={() => {
+                                  setConfirmRestoreId(null);
+                                  void backupImport.startDriveRestore(
+                                    file.id,
+                                    file.name,
+                                    false,
+                                  );
+                                }}
+                                className="rounded bg-slate-600 px-2 py-0.5 font-semibold text-white hover:bg-slate-700 disabled:opacity-50"
+                              >
+                                No history
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmRestoreId(null)}
+                                className="px-1 text-slate-500 hover:text-slate-800 dark:hover:text-neutral-200"
+                              >
+                                Cancel
+                              </button>
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={backupImport.isBusy}
+                              onClick={() => setConfirmRestoreId(file.id)}
+                              className="inline-flex items-center gap-1 font-medium text-emerald-600 hover:underline disabled:opacity-50 dark:text-emerald-400"
+                            >
+                              <Download size={12} />
+                              Restore
+                            </button>
+                          )}
                           {file.webViewLink ? (
                             <a
                               href={file.webViewLink}

@@ -16,6 +16,21 @@ BACKEND_RESOLVE=""
 if awk '$1 == "nameserver" && $2 == "127.0.0.11" { found = 1 } END { exit !found }' /etc/resolv.conf; then
     BACKEND_RESOLVER_CONFIG="resolver 127.0.0.11 valid=5s ipv6=off;"
     BACKEND_RESOLVE="resolve"
+else
+    # Support dynamic private-network DNS on platforms like Railway (e.g. fd12::10).
+    FIRST_NS=$(awk '$1 == "nameserver" && $2 != "" { print $2; exit }' /etc/resolv.conf 2>/dev/null || true)
+    if [ -n "$FIRST_NS" ]; then
+        case "$FIRST_NS" in
+            *:*)
+                BACKEND_RESOLVER_CONFIG="resolver [${FIRST_NS}] valid=5s;"
+                BACKEND_RESOLVE="resolve"
+                ;;
+            *)
+                BACKEND_RESOLVER_CONFIG="resolver ${FIRST_NS} valid=5s;"
+                BACKEND_RESOLVE="resolve"
+                ;;
+        esac
+    fi
 fi
 sed -e "s/__BACKEND_URL__/${ESCAPED_BACKEND_URL}/g" \
     -e "s/__BACKEND_RESOLVER_CONFIG__/${BACKEND_RESOLVER_CONFIG}/g" \

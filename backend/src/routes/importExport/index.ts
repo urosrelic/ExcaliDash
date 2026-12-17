@@ -2,11 +2,13 @@ import { registerExcalidashImportRoutes } from "./excalidashImportRoutes";
 import { registerExcalidashExportRoute } from "./exportRoutes";
 import { registerGoogleDriveBackupRoutes } from "./googleDriveRoutes";
 import { registerLegacySqliteImportRoutes } from "./legacySqliteImportRoutes";
+import { registerStreamingImportRoutes } from "./streamingImportRoutes";
 import { RegisterImportExportDeps } from "./shared";
 
 export const registerImportExportRoutes = (deps: RegisterImportExportDeps) => {
   registerExcalidashExportRoute(deps);
-  registerGoogleDriveBackupRoutes(deps);
+  const streamingImport = registerStreamingImportRoutes(deps);
+  registerGoogleDriveBackupRoutes(deps, streamingImport.startFromDownloader);
   registerExcalidashImportRoutes(deps);
   registerLegacySqliteImportRoutes(deps);
 };

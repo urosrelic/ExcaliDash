@@ -3,6 +3,8 @@ import fs from "node:fs";
 import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import type express from "express";
 import { z } from "zod";
 import { config } from "../../config";
@@ -11,6 +13,16 @@ import {
   type ExcalidashArchiveDeps,
   writeExcalidashBackupToWritable,
 } from "./exportRoutes";
+import type { StreamingImportJob } from "./streamingImportRoutes";
+
+type StartImportFromDownloader = (options: {
+  userId: string;
+  fileName: string;
+  includeHistory: boolean;
+  download: (
+    onProgress: (bytes: number, totalBytes: number) => void,
+  ) => Promise<string>;
+}) => StreamingImportJob | null;
 
 const GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
 const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
@@ -541,6 +553,7 @@ const updateSettingsSchema = z.object({
 
 export const registerGoogleDriveBackupRoutes = (
   deps: RegisterImportExportDeps,
+  startImportFromDownloader?: StartImportFromDownloader,
 ) => {
   const { app, prisma, requireAuth, asyncHandler } = deps;
 
@@ -814,6 +827,85 @@ export const registerGoogleDriveBackupRoutes = (
         }
         throw error;
       }
+    }),
+  );
+
+  app.post(
+    "/export/google-drive/restore",
+    requireAuth,
+    asyncHandler(async (req, res) => {
+      if (!req.user) return res.status(401).json({ error: "Unauthorized" });
+      if (!startImportFromDownloader) {
+        return res.status(503).json({ error: "Restore is unavailable." });
+      }
+      const fileId =
+        typeof req.body?.fileId === "string" ? req.body.fileId.trim() : "";
+      if (!fileId || !/^[\w-]{1,200}$/.test(fileId)) {
+        return res.status(400).json({ error: "Invalid Google Drive file ID." });
+      }
+      const fileName =
+        typeof req.body?.fileName === "string" && req.body.fileName.trim()
+          ? req.body.fileName.trim().slice(0, 200)
+          : "drive-backup.excalidash";
+      const includeHistory =
+        typeof req.body?.includeHistory === "boolean"
+          ? req.body.includeHistory
+          : true;
+
+      let accessToken: string;
+      try {
+        ({ accessToken } = await getValidAccessToken(prisma, req.user.id));
+      } catch (error) {
+        if (error instanceof ReconnectRequiredError) {
+          return res.status(409).json({ error: error.message });
+        }
+        throw error;
+      }
+
+      const userId = req.user.id;
+      const job = startImportFromDownloader({
+        userId,
+        fileName,
+        includeHistory,
+        download: async (onProgress) => {
+          const tmpPath = path.join(
+            deps.uploadDir,
+            crypto.randomBytes(16).toString("hex"),
+          );
+          try {
+            const driveRes = await fetch(
+              `${GOOGLE_DRIVE_API}/files/${encodeURIComponent(fileId)}?alt=media`,
+              { headers: { Authorization: `Bearer ${accessToken}` } },
+            );
+            if (!driveRes.ok || !driveRes.body) {
+              const text = await driveRes.text().catch(() => "");
+              throw new Error(
+                `Failed to download from Google Drive (${driveRes.status}): ${text.slice(0, 200)}`,
+              );
+            }
+            const total = Number(driveRes.headers.get("content-length") || 0);
+            let received = 0;
+            const nodeStream = Readable.fromWeb(
+              driveRes.body as unknown as import("node:stream/web").ReadableStream,
+            );
+            nodeStream.on("data", (chunk: Buffer) => {
+              received += chunk.length;
+              onProgress(received, total);
+            });
+            await pipeline(nodeStream, fs.createWriteStream(tmpPath));
+            return tmpPath;
+          } catch (err) {
+            await fsp.unlink(tmpPath).catch(() => {});
+            throw err;
+          }
+        },
+      });
+      if (!job) {
+        return res
+          .status(409)
+          .json({ error: "A backup import is already in progress." });
+      }
+      res.status(202).json({ jobId: job.id, job });
     }),
   );
 

@@ -9,6 +9,8 @@ import {
 } from "react-router-dom";
 import { ThemeProvider } from "./context/ThemeContext";
 import { UploadProvider } from "./context/UploadContext";
+import { BackupImportProvider } from "./context/BackupImportContext";
+import { BackupImportToast } from "./components/BackupImportToast";
 import { AuthProvider } from "./context/AuthContext";
 import { PreferencesProvider } from "./context/PreferencesContext";
 import { ProtectedRoute } from "./components/ProtectedRoute";
@@ -140,7 +142,8 @@ function App() {
           <LocaleProvider>
             <ThemeProvider>
               <UploadProvider>
-                <Suspense fallback={<PageLoader />}>
+                <BackupImportProvider>
+                  <Suspense fallback={<PageLoader />}>
                   <Routes>
                     <Route path="/login" element={<Login />} />
                     <Route path="/register" element={<Register />} />
@@ -204,7 +207,9 @@ function App() {
                     <Route path="/shared/:id" element={<EditorRoute />} />
                     <Route path="*" element={<Navigate to="/" replace />} />
                   </Routes>
-                </Suspense>
+                  </Suspense>
+                  <BackupImportToast />
+                </BackupImportProvider>
               </UploadProvider>
             </ThemeProvider>
           </LocaleProvider>
