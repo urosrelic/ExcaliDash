@@ -13,11 +13,7 @@ export type ParsedExcalidrawStream = {
   totalBytes: number;
 };
 
-type CaptureTarget =
-  | "none"
-  | "key"
-  | "topValue"
-  | "snapshot";
+type CaptureTarget = "none" | "key" | "topValue" | "snapshot";
 
 const isWs = (code: number): boolean =>
   code === 32 || code === 10 || code === 13 || code === 9;
@@ -93,13 +89,18 @@ export const parseExcalidrawEntryStream = async (
 
   const pushSlice = (str: string, start: number, end: number) => {
     if (end <= start) return;
-    const slice = start === 0 && end === str.length ? str : str.slice(start, end);
+    const slice =
+      start === 0 && end === str.length ? str : str.slice(start, end);
     bufLen += slice.length;
     if (target === "topValue" && baseBytes + bufLen > maxBaseDrawingBytes) {
-      throw new ImportValidationError("Drawing exceeds maximum allowed scene size");
+      throw new ImportValidationError(
+        "Drawing exceeds maximum allowed scene size",
+      );
     }
     if (target === "snapshot" && bufLen > maxSnapshotBytes) {
-      throw new ImportValidationError("History snapshot exceeds maximum allowed size");
+      throw new ImportValidationError(
+        "History snapshot exceeds maximum allowed size",
+      );
     }
     bufParts.push(slice);
   };
@@ -115,7 +116,9 @@ export const parseExcalidrawEntryStream = async (
     if (TOP_FIELDS.has(currentKey)) {
       baseBytes += raw.length;
       if (baseBytes > maxBaseDrawingBytes) {
-        throw new ImportValidationError("Drawing exceeds maximum allowed scene size");
+        throw new ImportValidationError(
+          "Drawing exceeds maximum allowed scene size",
+        );
       }
       captured[currentKey] = raw;
     }
@@ -173,13 +176,19 @@ export const parseExcalidrawEntryStream = async (
             try {
               currentKey = JSON.parse(rawKey) as string;
             } catch {
-              throw new ImportValidationError("Invalid JSON key in backup drawing");
+              throw new ImportValidationError(
+                "Invalid JSON key in backup drawing",
+              );
             }
             target = "none";
             sliceStart = -1;
             awaitingKey = false;
             awaitingColon = true;
-          } else if (target === "topValue" && valueIsString && depth === valueStartDepth) {
+          } else if (
+            target === "topValue" &&
+            valueIsString &&
+            depth === valueStartDepth
+          ) {
             flushUpTo(i + 1);
             finishTopValue();
             sliceStart = -1;
@@ -261,7 +270,10 @@ export const parseExcalidrawEntryStream = async (
           valueIsComposite = false;
           valueIsString = true;
           startCapture("topValue", i);
-        } else if (awaitingValue && (depth === 1 || (depth === 2 && inExcalidash))) {
+        } else if (
+          awaitingValue &&
+          (depth === 1 || (depth === 2 && inExcalidash))
+        ) {
           awaitingValue = false;
           currentKey = "";
         }
@@ -301,7 +313,11 @@ export const parseExcalidrawEntryStream = async (
 
       if (code === 125 /* } */) {
         depth -= 1;
-        if (target === "topValue" && valueIsComposite && depth === valueStartDepth) {
+        if (
+          target === "topValue" &&
+          valueIsComposite &&
+          depth === valueStartDepth
+        ) {
           flushUpTo(i + 1);
           finishTopValue();
           sliceStart = -1;
@@ -316,7 +332,12 @@ export const parseExcalidrawEntryStream = async (
       }
 
       if (code === 91 /* [ */) {
-        if (awaitingValue && depth === 2 && inExcalidash && currentKey === "history") {
+        if (
+          awaitingValue &&
+          depth === 2 &&
+          inExcalidash &&
+          currentKey === "history"
+        ) {
           awaitingValue = false;
           await maybeNotifyBaseReady();
           inHistoryArray = true;
@@ -343,7 +364,11 @@ export const parseExcalidrawEntryStream = async (
 
       if (code === 93 /* ] */) {
         depth -= 1;
-        if (target === "topValue" && valueIsComposite && depth === valueStartDepth) {
+        if (
+          target === "topValue" &&
+          valueIsComposite &&
+          depth === valueStartDepth
+        ) {
           flushUpTo(i + 1);
           finishTopValue();
           sliceStart = -1;
@@ -374,7 +399,10 @@ export const parseExcalidrawEntryStream = async (
         valueIsComposite = false;
         valueIsString = false;
         startCapture("topValue", i);
-      } else if (awaitingValue && (depth === 1 || (depth === 2 && inExcalidash))) {
+      } else if (
+        awaitingValue &&
+        (depth === 1 || (depth === 2 && inExcalidash))
+      ) {
         awaitingValue = false;
         currentKey = "";
       }
@@ -400,7 +428,9 @@ export const parseExcalidrawEntryStream = async (
   }
 
   if (depth !== 0 || inString) {
-    throw new ImportValidationError("Truncated or malformed JSON in backup drawing");
+    throw new ImportValidationError(
+      "Truncated or malformed JSON in backup drawing",
+    );
   }
 
   await maybeNotifyBaseReady();

@@ -88,12 +88,12 @@ const resolveStagedUploadPath = async (
   return candidate;
 };
 
-const getInlineFileIds = (
-  files: Record<string, unknown>,
-): string[] =>
+const getInlineFileIds = (files: Record<string, unknown>): string[] =>
   Object.keys(files).filter((fileId) => {
     const entry = files[fileId] as { dataURL?: unknown } | null | undefined;
-    return typeof entry?.dataURL === "string" && entry.dataURL.startsWith("data:");
+    return (
+      typeof entry?.dataURL === "string" && entry.dataURL.startsWith("data:")
+    );
   });
 
 const parseIncludeHistory = (raw: unknown): boolean => {
@@ -103,7 +103,11 @@ const parseIncludeHistory = (raw: unknown): boolean => {
   return lower !== "0" && lower !== "false";
 };
 
-const parseJsonOrThrow = <T>(raw: string | undefined, fallback: T, label: string): T => {
+const parseJsonOrThrow = <T>(
+  raw: string | undefined,
+  fallback: T,
+  label: string,
+): T => {
   if (raw === undefined) return fallback;
   try {
     return JSON.parse(raw) as T;
@@ -155,7 +159,9 @@ export const registerStreamingImportRoutes = (
       }
       const parsedManifest = excalidashManifestSchemaV1.safeParse(manifestJson);
       if (!parsedManifest.success) {
-        throw new ImportValidationError("Unsupported or invalid backup manifest");
+        throw new ImportValidationError(
+          "Unsupported or invalid backup manifest",
+        );
       }
       const manifest = parsedManifest.data;
 
@@ -184,8 +190,13 @@ export const registerStreamingImportRoutes = (
         );
       }
       for (const d of manifest.drawings) {
-        if (!zip.entries.has(d.filePath) || zip.entries.get(d.filePath)?.isDirectory) {
-          throw new ImportValidationError(`Missing drawing file: ${d.filePath}`);
+        if (
+          !zip.entries.has(d.filePath) ||
+          zip.entries.get(d.filePath)?.isDirectory
+        ) {
+          throw new ImportValidationError(
+            `Missing drawing file: ${d.filePath}`,
+          );
         }
       }
 
@@ -251,8 +262,7 @@ export const registerStreamingImportRoutes = (
           select: { id: true, userId: true },
         });
         const isUpdate = existingDrawing?.userId === job.userId;
-        const finalId =
-          !existingDrawing || isUpdate ? d.id : uuidv4();
+        const finalId = !existingDrawing || isUpdate ? d.id : uuidv4();
 
         const bundledFiles = new Map<
           string,
@@ -318,7 +328,9 @@ export const registerStreamingImportRoutes = (
           const candidate = { elements, appState, files };
           assertImportedScene(candidate);
           if (!validateImportedDrawing(candidate)) {
-            throw new ImportValidationError(`Invalid drawing data: ${d.filePath}`);
+            throw new ImportValidationError(
+              `Invalid drawing data: ${d.filePath}`,
+            );
           }
           const sanitized = sanitizeDrawingData(candidate);
           const processedFiles = await internSceneFiles(
@@ -465,7 +477,11 @@ export const registerStreamingImportRoutes = (
 
       const existingId = latestJobByUser.get(req.user.id);
       const existingJob = existingId ? jobsById.get(existingId) : undefined;
-      if (existingJob && (existingJob.status === "running" || existingJob.status === "downloading")) {
+      if (
+        existingJob &&
+        (existingJob.status === "running" ||
+          existingJob.status === "downloading")
+      ) {
         await removeFileIfExists(req.file.path);
         return res
           .status(409)
@@ -526,7 +542,7 @@ export const registerStreamingImportRoutes = (
       if (!req.user) return res.status(401).json({ error: "Unauthorized" });
       pruneOldJobs();
       const id = latestJobByUser.get(req.user.id);
-      const job = id ? jobsById.get(id) ?? null : null;
+      const job = id ? (jobsById.get(id) ?? null) : null;
       res.json({ job });
     }),
   );
@@ -557,7 +573,12 @@ export const registerStreamingImportRoutes = (
         ? req.params.jobId[0]
         : req.params.jobId;
       const job = jobsById.get(jobId);
-      if (job && job.userId === req.user.id && job.status !== "running" && job.status !== "downloading") {
+      if (
+        job &&
+        job.userId === req.user.id &&
+        job.status !== "running" &&
+        job.status !== "downloading"
+      ) {
         jobsById.delete(jobId);
         if (latestJobByUser.get(req.user.id) === jobId) {
           latestJobByUser.delete(req.user.id);
@@ -619,10 +640,15 @@ export const registerStreamingImportRoutes = (
           job.status = "running";
           await runJob(job, stagedPath);
         } catch (error) {
-          console.error(`[StreamingImport] Download for job ${job.id} failed:`, error);
+          console.error(
+            `[StreamingImport] Download for job ${job.id} failed:`,
+            error,
+          );
           job.status = "failed";
           job.error =
-            error instanceof Error ? error.message : "Failed to download backup.";
+            error instanceof Error
+              ? error.message
+              : "Failed to download backup.";
           job.finishedAt = new Date().toISOString();
           pruneOldJobs();
         }

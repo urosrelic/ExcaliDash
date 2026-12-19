@@ -57,6 +57,11 @@ interface BackupConfig {
   retentionDays: number;
 }
 
+export interface GoogleDriveConfig {
+  clientId: string | null;
+  clientSecret: string | null;
+}
+
 export interface SentryConfig {
   dsn: string | null;
   environment: string;
@@ -102,6 +107,7 @@ interface Config {
   bootstrapSetupCodeMaxAttempts: number;
   passwordPolicy: PasswordPolicyConfig;
   backups: BackupConfig;
+  googleDrive: GoogleDriveConfig;
   s3: S3Config;
   linkShare: LinkShareConfig;
   updateCheck: UpdateCheckConfig;
@@ -325,6 +331,11 @@ const resolveBackupConfig = (): BackupConfig => {
   };
 };
 
+const resolveGoogleDriveConfig = (): GoogleDriveConfig => ({
+  clientId: readOptionalString("GOOGLE_DRIVE_CLIENT_ID"),
+  clientSecret: readOptionalString("GOOGLE_DRIVE_CLIENT_SECRET"),
+});
+
 const resolveSentryConfig = (nodeEnv: string): SentryConfig => {
   const defaultTracesSampleRate = nodeEnv === "production" ? 0.1 : 1.0;
   const tracesSampleRate = readNonNegativeNumber(
@@ -408,6 +419,7 @@ export const config: Config = {
   ),
   passwordPolicy: resolvePasswordPolicyConfig(),
   backups: resolveBackupConfig(),
+  googleDrive: resolveGoogleDriveConfig(),
   s3: resolveS3Config(),
   linkShare: resolveLinkShareConfig(),
   updateCheck: resolveUpdateCheckConfig(),

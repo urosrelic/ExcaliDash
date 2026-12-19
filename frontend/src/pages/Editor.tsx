@@ -92,9 +92,7 @@ const ExcalidrawEditor: React.FC = () => {
   const [pressureMode, setPressureMode] = useState<PressureMode>(
     readStoredPressureMode,
   );
-  const [pressureSensitivity] = useState<number>(
-    readStoredPressureSensitivity,
-  );
+  const [pressureSensitivity] = useState<number>(readStoredPressureSensitivity);
   const [penModeEnabled] = useState<boolean>(readStoredPenMode);
   const historyButtonRef = useRef<HTMLButtonElement>(null);
   const shareButtonRef = useRef<HTMLButtonElement>(null);

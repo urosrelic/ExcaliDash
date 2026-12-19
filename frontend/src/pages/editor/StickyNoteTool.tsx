@@ -128,9 +128,18 @@ const readStoredDefaults = (): StickyNoteStyle => {
 const darkenHex = (hex: string, amount = 0.14): string => {
   const clean = hex.replace("#", "").trim();
   if (!/^[0-9a-fA-F]{6}$/.test(clean)) return "rgba(0,0,0,0.12)";
-  const r = Math.max(0, Math.round(parseInt(clean.slice(0, 2), 16) * (1 - amount)));
-  const g = Math.max(0, Math.round(parseInt(clean.slice(2, 4), 16) * (1 - amount)));
-  const b = Math.max(0, Math.round(parseInt(clean.slice(4, 6), 16) * (1 - amount)));
+  const r = Math.max(
+    0,
+    Math.round(parseInt(clean.slice(0, 2), 16) * (1 - amount)),
+  );
+  const g = Math.max(
+    0,
+    Math.round(parseInt(clean.slice(2, 4), 16) * (1 - amount)),
+  );
+  const b = Math.max(
+    0,
+    Math.round(parseInt(clean.slice(4, 6), 16) * (1 - amount)),
+  );
   return `#${r.toString(16).padStart(2, "0")}${g.toString(16).padStart(2, "0")}${b.toString(16).padStart(2, "0")}`;
 };
 
@@ -152,9 +161,9 @@ const viewportToSceneCoords = (
 const isStickyContainer = (el: any): boolean =>
   Boolean(
     el &&
-      !el.isDeleted &&
-      el.type === "rectangle" &&
-      el.customData?.stickyNote === true,
+    !el.isDeleted &&
+    el.type === "rectangle" &&
+    el.customData?.stickyNote === true,
   );
 
 const StickyNoteIcon = () => (
@@ -295,8 +304,11 @@ export const StickyNoteTool: React.FC<StickyNoteToolProps> = ({
       const byId = new Map<string, any>(elements.map((el) => [el.id, el]));
       const selectedMap: Record<string, boolean> =
         appState?.selectedElementIds || {};
-      const selectedIds = Object.keys(selectedMap).filter((id) => selectedMap[id]);
-      const editingEl = appState?.editingTextElement || appState?.editingElement;
+      const selectedIds = Object.keys(selectedMap).filter(
+        (id) => selectedMap[id],
+      );
+      const editingEl =
+        appState?.editingTextElement || appState?.editingElement;
 
       const noteSet = new Set<string>();
       let allSticky = selectedIds.length > 0;
@@ -604,7 +616,9 @@ export const StickyNoteTool: React.FC<StickyNoteToolProps> = ({
         e.clientY,
         api.getAppState(),
       );
-      if (Math.hypot(e.clientX - origin.clientX, e.clientY - origin.clientY) < 12) {
+      if (
+        Math.hypot(e.clientX - origin.clientX, e.clientY - origin.clientY) < 12
+      ) {
         placeStickyNote(
           origin.sceneX - DEFAULT_NOTE_SIZE / 2,
           origin.sceneY - DEFAULT_NOTE_SIZE / 2,
@@ -636,7 +650,14 @@ export const StickyNoteTool: React.FC<StickyNoteToolProps> = ({
       window.removeEventListener("pointerup", handlePointerUp, true);
       window.removeEventListener("pointercancel", handlePointerCancel, true);
     };
-  }, [canEdit, containerRef, deactivate, excalidrawAPI, isActive, isHistoryOpen]);
+  }, [
+    canEdit,
+    containerRef,
+    deactivate,
+    excalidrawAPI,
+    isActive,
+    isHistoryOpen,
+  ]);
 
   const applyStylePatch = useCallback(
     (patch: Partial<StickyNoteStyle>) => {
@@ -718,7 +739,9 @@ export const StickyNoteTool: React.FC<StickyNoteToolProps> = ({
       } else {
         let lastIdx = all.length - 1;
         while (lastIdx >= 0 && !isTarget(all[lastIdx])) lastIdx--;
-        const beforeCount = all.slice(0, lastIdx + 1).filter((el) => !isTarget(el)).length;
+        const beforeCount = all
+          .slice(0, lastIdx + 1)
+          .filter((el) => !isTarget(el)).length;
         const insertAt = Math.min(rest.length, beforeCount + 1);
         next = [...rest.slice(0, insertAt), ...moving, ...rest.slice(insertAt)];
       }
@@ -804,7 +827,8 @@ export const StickyNoteTool: React.FC<StickyNoteToolProps> = ({
               <div className="flex items-center gap-1.5">
                 {TEXT_COLORS.map((c) => {
                   const active =
-                    currentStyle.textColor.toLowerCase() === c.value.toLowerCase();
+                    currentStyle.textColor.toLowerCase() ===
+                    c.value.toLowerCase();
                   return (
                     <button
                       key={c.value}
@@ -948,8 +972,16 @@ export const StickyNoteTool: React.FC<StickyNoteToolProps> = ({
                   {(
                     [
                       { value: "left", icon: AlignLeft, label: "Align left" },
-                      { value: "center", icon: AlignCenter, label: "Align center" },
-                      { value: "right", icon: AlignRight, label: "Align right" },
+                      {
+                        value: "center",
+                        icon: AlignCenter,
+                        label: "Align center",
+                      },
+                      {
+                        value: "right",
+                        icon: AlignRight,
+                        label: "Align right",
+                      },
                     ] as const
                   ).map((item) => {
                     const Icon = item.icon;
@@ -962,7 +994,9 @@ export const StickyNoteTool: React.FC<StickyNoteToolProps> = ({
                           applyStylePatch({ textAlign: item.value })
                         }
                         className="flex h-8 items-center justify-center rounded-lg transition-colors"
-                        style={segBtnStyle(currentStyle.textAlign === item.value)}
+                        style={segBtnStyle(
+                          currentStyle.textAlign === item.value,
+                        )}
                       >
                         <Icon size={15} />
                       </button>
@@ -1038,10 +1072,22 @@ export const StickyNoteTool: React.FC<StickyNoteToolProps> = ({
                 <div className="grid grid-cols-4 gap-1.5">
                   {(
                     [
-                      { dir: "back", icon: ArrowDownToLine, label: "Send to back" },
-                      { dir: "backward", icon: ArrowDown, label: "Send backward" },
+                      {
+                        dir: "back",
+                        icon: ArrowDownToLine,
+                        label: "Send to back",
+                      },
+                      {
+                        dir: "backward",
+                        icon: ArrowDown,
+                        label: "Send backward",
+                      },
                       { dir: "forward", icon: ArrowUp, label: "Bring forward" },
-                      { dir: "front", icon: ArrowUpToLine, label: "Bring to front" },
+                      {
+                        dir: "front",
+                        icon: ArrowUpToLine,
+                        label: "Bring to front",
+                      },
                     ] as const
                   ).map((item) => {
                     const Icon = item.icon;

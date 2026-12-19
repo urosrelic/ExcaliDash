@@ -78,4 +78,17 @@ export const backupEnv: readonly EnvVarSpec[] = [
     default: "14",
     doc: "Number of days to retain backups before pruning.",
   },
+  {
+    name: "GOOGLE_DRIVE_CLIENT_ID",
+    group: "Backups",
+    kind: "string",
+    doc: "Google OAuth client ID for Google Drive backups.",
+  },
+  {
+    name: "GOOGLE_DRIVE_CLIENT_SECRET",
+    group: "Backups",
+    kind: "string",
+    secret: true,
+    doc: "Google OAuth client secret for Google Drive backups.",
+  },
 ];

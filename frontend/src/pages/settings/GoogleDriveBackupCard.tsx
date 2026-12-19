@@ -273,14 +273,16 @@ export const GoogleDriveBackupCard: React.FC<GoogleDriveBackupCardProps> = ({
             ) : (
               <div className="space-y-0.5 text-xs">
                 <div className="text-slate-600 dark:text-neutral-300">
-                  Connected{status.accountEmail ? ` as ${status.accountEmail}` : ""}
+                  Connected
+                  {status.accountEmail ? ` as ${status.accountEmail}` : ""}
                 </div>
                 {status.needsReconnect ? (
                   <div className="inline-flex items-center gap-1 font-medium text-amber-600 dark:text-amber-400">
                     <AlertTriangle size={13} />
                     Authorization expired — reconnect required.
                   </div>
-                ) : status.lastBackupStatus === "error" && status.lastBackupError ? (
+                ) : status.lastBackupStatus === "error" &&
+                  status.lastBackupError ? (
                   <div className="inline-flex items-center gap-1 font-medium text-red-600 dark:text-red-400">
                     <AlertTriangle size={13} />
                     Last backup failed: {status.lastBackupError}
@@ -422,7 +424,11 @@ export const GoogleDriveBackupCard: React.FC<GoogleDriveBackupCardProps> = ({
                 onClick={toggleFiles}
                 className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900 dark:text-neutral-400 dark:hover:text-white"
               >
-                {filesOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                {filesOpen ? (
+                  <ChevronDown size={14} />
+                ) : (
+                  <ChevronRight size={14} />
+                )}
                 Recent backups on Drive
               </button>
               {filesOpen && (

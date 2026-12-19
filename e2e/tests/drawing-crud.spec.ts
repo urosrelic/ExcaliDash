@@ -100,12 +100,10 @@ test.describe("Drawing Creation", () => {
     });
 
     await expect(page.getByText(drawingName)).toBeVisible();
-    await expect(page.getByTitle("Enable auto-hide")).toBeVisible();
     // Wait beyond the old three-second initial hide timer without revealing
     // the header through mouse movement.
     await page.waitForTimeout(3500);
     await expect(page.getByText(drawingName)).toBeInViewport();
-    await expect(page.getByTitle("Enable auto-hide")).toBeInViewport();
   });
 
   test("should rename drawing via editor header", async ({ page, request }) => {

@@ -31,7 +31,11 @@ export const initSentry = (): boolean => {
   if (sentryInitialized) return true;
 
   const runtime = getRuntimeConfig();
-  const dsn = (runtime.sentryDsn || import.meta.env.VITE_SENTRY_DSN || "").trim();
+  const dsn = (
+    runtime.sentryDsn ||
+    import.meta.env.VITE_SENTRY_DSN ||
+    ""
+  ).trim();
   if (!dsn) return false;
 
   const environment = (

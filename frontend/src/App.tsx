@@ -168,69 +168,72 @@ function App() {
                 <UploadProvider>
                   <BackupImportProvider>
                     <Suspense fallback={<PageLoader />}>
-                    <Routes>
-                      <Route path="/login" element={<Login />} />
-                      <Route path="/register" element={<Register />} />
-                      <Route
-                        path="/reset-password"
-                        element={<PasswordResetRequest />}
-                      />
-                      <Route
-                        path="/reset-password-confirm"
-                        element={<PasswordResetConfirm />}
-                      />
-                      <Route path="/auth-setup" element={<AuthSetupChoice />} />
-                      <Route
-                        path="/"
-                        element={
-                          <ProtectedRoute>
-                            <Dashboard />
-                          </ProtectedRoute>
-                        }
-                      />
-                      <Route
-                        path="/collections"
-                        element={
-                          <ProtectedRoute>
-                            <Dashboard />
-                          </ProtectedRoute>
-                        }
-                      />
-                      <Route
-                        path="/settings"
-                        element={
-                          <ProtectedRoute>
-                            <Settings />
-                          </ProtectedRoute>
-                        }
-                      />
-                      <Route
-                        path="/profile"
-                        element={
-                          <ProtectedRoute>
-                            <Profile />
-                          </ProtectedRoute>
-                        }
-                      />
-                      <Route
-                        path="/admin"
-                        element={
-                          <ProtectedRoute>
-                            <Admin />
-                          </ProtectedRoute>
-                        }
-                      />
-                      <Route
-                        path="/editor/:id"
-                        element={
-                          <ProtectedRoute>
-                            <EditorRoute />
-                          </ProtectedRoute>
-                        }
-                      />
-                      <Route path="/shared/:id" element={<EditorRoute />} />
-                      <Route path="*" element={<Navigate to="/" replace />} />
-                    </Routes>
+                      <Routes>
+                        <Route path="/login" element={<Login />} />
+                        <Route path="/register" element={<Register />} />
+                        <Route
+                          path="/reset-password"
+                          element={<PasswordResetRequest />}
+                        />
+                        <Route
+                          path="/reset-password-confirm"
+                          element={<PasswordResetConfirm />}
+                        />
+                        <Route
+                          path="/auth-setup"
+                          element={<AuthSetupChoice />}
+                        />
+                        <Route
+                          path="/"
+                          element={
+                            <ProtectedRoute>
+                              <Dashboard />
+                            </ProtectedRoute>
+                          }
+                        />
+                        <Route
+                          path="/collections"
+                          element={
+                            <ProtectedRoute>
+                              <Dashboard />
+                            </ProtectedRoute>
+                          }
+                        />
+                        <Route
+                          path="/settings"
+                          element={
+                            <ProtectedRoute>
+                              <Settings />
+                            </ProtectedRoute>
+                          }
+                        />
+                        <Route
+                          path="/profile"
+                          element={
+                            <ProtectedRoute>
+                              <Profile />
+                            </ProtectedRoute>
+                          }
+                        />
+                        <Route
+                          path="/admin"
+                          element={
+                            <ProtectedRoute>
+                              <Admin />
+                            </ProtectedRoute>
+                          }
+                        />
+                        <Route
+                          path="/editor/:id"
+                          element={
+                            <ProtectedRoute>
+                              <EditorRoute />
+                            </ProtectedRoute>
+                          }
+                        />
+                        <Route path="/shared/:id" element={<EditorRoute />} />
+                        <Route path="*" element={<Navigate to="/" replace />} />
+                      </Routes>
                     </Suspense>
                     <BackupImportToast />
                   </BackupImportProvider>

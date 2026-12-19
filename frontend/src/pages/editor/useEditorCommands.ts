@@ -400,9 +400,7 @@ export const useEditorCommands = ({
         { darkMode: Boolean(appState?.exportWithDarkMode) },
       );
       toast.success(
-        pageCount > 1
-          ? `Exported PDF (${pageCount} pages)`
-          : "Exported PDF",
+        pageCount > 1 ? `Exported PDF (${pageCount} pages)` : "Exported PDF",
         { id: toastId },
       );
     } catch (error) {

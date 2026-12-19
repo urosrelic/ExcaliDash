@@ -1,12 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { CaptureUpdateAction } from "@excalidraw/excalidraw";
-import {
-  Map as MapIcon,
-  Maximize2,
-  Minimize2,
-  Scan,
-  X,
-} from "lucide-react";
+import { Map as MapIcon, Maximize2, Minimize2, Scan, X } from "lucide-react";
 
 type MinimapOverlayProps = {
   excalidrawAPI: React.MutableRefObject<any>;
@@ -21,7 +15,9 @@ type MinimapOverlayProps = {
 const COMPACT_MINIMAP = { w: 224, h: 146 } as const;
 const EXPANDED_MINIMAP = { w: 420, h: 276 } as const;
 
-const getElementBounds = (el: any): {
+const getElementBounds = (
+  el: any,
+): {
   minX: number;
   minY: number;
   maxX: number;

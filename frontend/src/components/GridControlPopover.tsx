@@ -354,9 +354,7 @@ export const GridMenuSection: React.FC<GridControlsProps> = (props) => {
           onClick={handleToggleGrid}
           className={clsx(
             "relative inline-flex h-4 w-8 shrink-0 items-center rounded-full transition-colors",
-            gridEnabled
-              ? "bg-indigo-600"
-              : "bg-slate-300 dark:bg-neutral-600",
+            gridEnabled ? "bg-indigo-600" : "bg-slate-300 dark:bg-neutral-600",
           )}
         >
           <span
@@ -438,9 +436,7 @@ export const GridMenuSection: React.FC<GridControlsProps> = (props) => {
           onClick={handleToggleSnap}
           className={clsx(
             "relative inline-flex h-4 w-8 shrink-0 items-center rounded-full transition-colors",
-            snapEnabled
-              ? "bg-indigo-600"
-              : "bg-slate-300 dark:bg-neutral-600",
+            snapEnabled ? "bg-indigo-600" : "bg-slate-300 dark:bg-neutral-600",
           )}
         >
           <span

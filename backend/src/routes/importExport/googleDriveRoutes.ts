@@ -94,8 +94,8 @@ const decryptSecret = (payload: string): string => {
 };
 
 const getOAuthConfig = () => {
-  const clientId = (process.env.GOOGLE_DRIVE_CLIENT_ID || "").trim();
-  const clientSecret = (process.env.GOOGLE_DRIVE_CLIENT_SECRET || "").trim();
+  const clientId = config.googleDrive.clientId || "";
+  const clientSecret = config.googleDrive.clientSecret || "";
   return {
     configured: Boolean(clientId && clientSecret),
     clientId,
@@ -169,7 +169,9 @@ const verifyState = (raw: string): OAuthStatePayload | null => {
 };
 
 class ReconnectRequiredError extends Error {
-  constructor(message = "Google Drive authorization expired. Please reconnect.") {
+  constructor(
+    message = "Google Drive authorization expired. Please reconnect.",
+  ) {
     super(message);
     this.name = "ReconnectRequiredError";
   }
@@ -199,7 +201,10 @@ const getValidAccessToken = async (
     record.accessTokenExpiresAt.getTime() > Date.now() + 60_000
   ) {
     try {
-      return { accessToken: decryptSecret(record.accessTokenEncrypted), record };
+      return {
+        accessToken: decryptSecret(record.accessTokenEncrypted),
+        record,
+      };
     } catch {
       // Fall through to refresh.
     }
@@ -329,7 +334,9 @@ const ensureBackupFolder = async (
   });
   if (!create.ok) {
     const text = await create.text().catch(() => "");
-    throw new Error(`Failed to create Google Drive folder (${create.status}): ${text.slice(0, 200)}`);
+    throw new Error(
+      `Failed to create Google Drive folder (${create.status}): ${text.slice(0, 200)}`,
+    );
   }
   const created = (await create.json()) as { id: string };
   await prisma.googleDriveBackup.update({
@@ -433,13 +440,10 @@ const pruneOldDriveBackups = async (
   if (files.length <= retentionCount) return;
   const toDelete = files.slice(retentionCount);
   for (const file of toDelete) {
-    await fetch(
-      `${GOOGLE_DRIVE_API}/files/${encodeURIComponent(file.id)}`,
-      {
-        method: "DELETE",
-        headers: { Authorization: `Bearer ${accessToken}` },
-      },
-    ).catch(() => {});
+    await fetch(`${GOOGLE_DRIVE_API}/files/${encodeURIComponent(file.id)}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${accessToken}` },
+    }).catch(() => {});
   }
 };
 
@@ -603,7 +607,9 @@ export const registerGoogleDriveBackupRoutes = (
       if (!configured) {
         return res
           .status(503)
-          .json({ error: "Google Drive backup is not configured on this server." });
+          .json({
+            error: "Google Drive backup is not configured on this server.",
+          });
       }
       const origin = resolveRequestOrigin(req);
       const redirectUri = `${origin}/api/export/google-drive/callback`;
@@ -629,7 +635,8 @@ export const registerGoogleDriveBackupRoutes = (
   app.get(
     "/export/google-drive/callback",
     asyncHandler(async (req, res) => {
-      const rawState = typeof req.query.state === "string" ? req.query.state : "";
+      const rawState =
+        typeof req.query.state === "string" ? req.query.state : "";
       const state = verifyState(rawState);
       if (!state) {
         return res.status(400).send("Invalid or expired Google OAuth state.");
@@ -734,7 +741,9 @@ export const registerGoogleDriveBackupRoutes = (
         where: { userId: req.user.id },
       });
       if (!existing) {
-        return res.status(404).json({ error: "Google Drive is not connected." });
+        return res
+          .status(404)
+          .json({ error: "Google Drive is not connected." });
       }
       const updated = await prisma.googleDriveBackup.update({
         where: { userId: req.user.id },
@@ -756,13 +765,17 @@ export const registerGoogleDriveBackupRoutes = (
       if (!getOAuthConfig().configured) {
         return res
           .status(503)
-          .json({ error: "Google Drive backup is not configured on this server." });
+          .json({
+            error: "Google Drive backup is not configured on this server.",
+          });
       }
       const existing = await prisma.googleDriveBackup.findUnique({
         where: { userId: req.user.id },
       });
       if (!existing) {
-        return res.status(404).json({ error: "Google Drive is not connected." });
+        return res
+          .status(404)
+          .json({ error: "Google Drive is not connected." });
       }
       if (existing.needsReconnect) {
         return res.status(409).json({

@@ -116,7 +116,11 @@ const patchDistFreedrawPressure = async (distRoot) => {
         const otherPath = path.join(assetsDir, other);
         const otherCode = await fs.readFile(otherPath, "utf8");
         if (otherCode.includes(name)) {
-          await fs.writeFile(otherPath, otherCode.split(name).join(newName), "utf8");
+          await fs.writeFile(
+            otherPath,
+            otherCode.split(name).join(newName),
+            "utf8",
+          );
         }
       }
       const indexPath = path.join(distRoot, "index.html");

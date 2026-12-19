@@ -57,7 +57,9 @@ export const BackupImportToast: React.FC = () => {
         : null;
     const parts: string[] = [];
     if (job.drawingsTotal > 0) {
-      parts.push(`Drawing ${Math.min(job.drawingsDone + 1, job.drawingsTotal)}/${job.drawingsTotal}`);
+      parts.push(
+        `Drawing ${Math.min(job.drawingsDone + 1, job.drawingsTotal)}/${job.drawingsTotal}`,
+      );
     }
     if (job.snapshotsImported > 0) {
       parts.push(`${job.snapshotsImported} snapshots`);

@@ -140,7 +140,11 @@ export const PressureControlBody: React.FC<PressureControlBodyProps> = ({
   onTogglePenMode,
   compact = false,
 }) => {
-  const modes: ReadonlyArray<{ id: PressureMode; label: string; title: string }> = [
+  const modes: ReadonlyArray<{
+    id: PressureMode;
+    label: string;
+    title: string;
+  }> = [
     {
       id: "off",
       label: "Off",
@@ -149,7 +153,8 @@ export const PressureControlBody: React.FC<PressureControlBodyProps> = ({
     {
       id: "auto",
       label: "Auto",
-      title: "Velocity-simulated pressure (mouse) or hardware pressure (stylus)",
+      title:
+        "Velocity-simulated pressure (mouse) or hardware pressure (stylus)",
     },
     {
       id: "pen",
@@ -162,7 +167,9 @@ export const PressureControlBody: React.FC<PressureControlBodyProps> = ({
     <div
       className={clsx(
         "w-full space-y-2 text-xs",
-        compact ? "px-2 py-1.5" : "pt-2 border-t border-slate-200/80 dark:border-neutral-700/80",
+        compact
+          ? "px-2 py-1.5"
+          : "pt-2 border-t border-slate-200/80 dark:border-neutral-700/80",
       )}
       onClick={(e) => e.stopPropagation()}
       onPointerDown={(e) => e.stopPropagation()}
@@ -315,7 +322,12 @@ export const PenPressureRuntime: React.FC<PenPressureRuntimeProps> = ({
       const now = Date.now();
 
       const updated = all.map((el) => {
-        if (!el || el.isDeleted || el.type !== "freedraw" || !selectedIds[el.id]) {
+        if (
+          !el ||
+          el.isDeleted ||
+          el.type !== "freedraw" ||
+          !selectedIds[el.id]
+        ) {
           return el;
         }
         changed = true;
@@ -389,7 +401,8 @@ export const PenPressureRuntime: React.FC<PenPressureRuntimeProps> = ({
       const toolType = appState?.activeTool?.type;
       const selectedIds = appState?.selectedElementIds || {};
       const hasSelectedFreedraw = (api?.getSceneElements?.() || []).some(
-        (el: any) => el && !el.isDeleted && el.type === "freedraw" && selectedIds[el.id],
+        (el: any) =>
+          el && !el.isDeleted && el.type === "freedraw" && selectedIds[el.id],
       );
       const shouldShow = toolType === "freedraw" || hasSelectedFreedraw;
       setShowInLeftPanel(shouldShow);
@@ -557,7 +570,14 @@ export const PenPressureRuntime: React.FC<PenPressureRuntimeProps> = ({
       window.removeEventListener("pointerup", handlePointerUp, false);
       window.removeEventListener("pointercancel", handlePointerUp, false);
     };
-  }, [canEdit, containerRef, excalidrawAPI, isHistoryOpen, isReady, pressureMode]);
+  }, [
+    canEdit,
+    containerRef,
+    excalidrawAPI,
+    isHistoryOpen,
+    isReady,
+    pressureMode,
+  ]);
 
   if (!panelSlot || !showInLeftPanel) return null;
 

@@ -3,10 +3,7 @@ import type { DrawingSnapshotFull } from "../../api";
 import { HistoryPreviewCanvas } from "./HistoryPreviewCanvas";
 import { MinimapOverlay } from "./MinimapOverlay";
 import { StickyNoteTool } from "./StickyNoteTool";
-import {
-  PenPressureRuntime,
-  type PressureMode,
-} from "./PenPressureControl";
+import { PenPressureRuntime, type PressureMode } from "./PenPressureControl";
 import { Excalidraw, MainMenu } from "@excalidraw/excalidraw";
 import {
   ArrowLeft,
@@ -115,14 +112,7 @@ const PdfFileIcon = ({ size = 20 }: { size?: number }) => (
       strokeLinecap="round"
       strokeLinejoin="round"
     />
-    <rect
-      x="4.5"
-      y="12.5"
-      width="15"
-      height="7"
-      rx="1.8"
-      fill="currentColor"
-    />
+    <rect x="4.5" y="12.5" width="15" height="7" rx="1.8" fill="currentColor" />
     <text
       x="12"
       y="17.8"
@@ -346,7 +336,9 @@ export const EditorView: React.FC<EditorViewProps> = ({
             isMinimapOpen &&
               "bg-indigo-50 text-indigo-600 dark:bg-indigo-950/60 dark:text-indigo-300",
           )}
-          title={isMinimapOpen ? "Hide minimap (Shift+M)" : "Show minimap (Shift+M)"}
+          title={
+            isMinimapOpen ? "Hide minimap (Shift+M)" : "Show minimap (Shift+M)"
+          }
           aria-label={isMinimapOpen ? "Hide minimap" : "Show minimap"}
         >
           <MapIcon size={18} />

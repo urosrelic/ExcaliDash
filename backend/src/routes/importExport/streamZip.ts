@@ -46,7 +46,12 @@ const readExact = async (
   const buf = Buffer.allocUnsafe(length);
   let offset = 0;
   while (offset < length) {
-    const { bytesRead } = await fh.read(buf, offset, length - offset, position + offset);
+    const { bytesRead } = await fh.read(
+      buf,
+      offset,
+      length - offset,
+      position + offset,
+    );
     if (bytesRead <= 0) {
       throw new ImportValidationError("Truncated or corrupted backup archive");
     }
@@ -82,7 +87,9 @@ export const openStreamZip = async (
       }
     }
     if (eocdOffset === -1) {
-      throw new ImportValidationError("Invalid backup archive (missing ZIP directory)");
+      throw new ImportValidationError(
+        "Invalid backup archive (missing ZIP directory)",
+      );
     }
 
     let entryCount = tail.readUInt16LE(eocdOffset + 10);
@@ -128,7 +135,9 @@ export const openStreamZip = async (
 
     for (let i = 0; i < entryCount; i++) {
       if (pos + 46 > cdSize || cdBuf.readUInt32LE(pos) !== CD_HEADER_SIG) {
-        throw new ImportValidationError("Corrupted ZIP central directory entry");
+        throw new ImportValidationError(
+          "Corrupted ZIP central directory entry",
+        );
       }
       const versionMadeBy = cdBuf.readUInt16LE(pos + 4);
       const flags = cdBuf.readUInt16LE(pos + 8);
@@ -143,14 +152,20 @@ export const openStreamZip = async (
 
       const headerEnd = pos + 46 + nameLen + extraLen + commentLen;
       if (headerEnd > cdSize) {
-        throw new ImportValidationError("Truncated ZIP central directory entry");
+        throw new ImportValidationError(
+          "Truncated ZIP central directory entry",
+        );
       }
 
       if (flags & 0x1) {
-        throw new ImportValidationError("Encrypted ZIP archives are not supported");
+        throw new ImportValidationError(
+          "Encrypted ZIP archives are not supported",
+        );
       }
 
-      const name = cdBuf.subarray(pos + 46, pos + 46 + nameLen).toString("utf8");
+      const name = cdBuf
+        .subarray(pos + 46, pos + 46 + nameLen)
+        .toString("utf8");
       if (isUnsafeEntryPath(name)) {
         throw new ImportValidationError(`Unsafe path in archive: ${name}`);
       }
@@ -159,7 +174,9 @@ export const openStreamZip = async (
       if (versionMadeBy >> 8 === 3) {
         const mode = (extAttr >>> 16) & 0o170000;
         if (mode === 0o120000) {
-          throw new ImportValidationError("Symbolic links are not allowed in backups");
+          throw new ImportValidationError(
+            "Symbolic links are not allowed in backups",
+          );
         }
       }
 
@@ -219,7 +236,9 @@ export const openStreamZip = async (
       }
       const lfh = await readExact(fh, 30, entry.localHeaderOffset);
       if (lfh.readUInt32LE(0) !== LOCAL_HEADER_SIG) {
-        throw new ImportValidationError(`Corrupted local ZIP header for ${name}`);
+        throw new ImportValidationError(
+          `Corrupted local ZIP header for ${name}`,
+        );
       }
       const lfhNameLen = lfh.readUInt16LE(26);
       const lfhExtraLen = lfh.readUInt16LE(28);

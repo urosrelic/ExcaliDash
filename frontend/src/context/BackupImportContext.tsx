@@ -50,7 +50,9 @@ type BackupImportContextValue = {
   dismiss: () => void;
 };
 
-const BackupImportContext = createContext<BackupImportContextValue | null>(null);
+const BackupImportContext = createContext<BackupImportContextValue | null>(
+  null,
+);
 
 export const BackupImportProvider: React.FC<{ children: React.ReactNode }> = ({
   children,
@@ -136,9 +138,7 @@ export const BackupImportProvider: React.FC<{ children: React.ReactNode }> = ({
         let message = "Failed to upload backup file.";
         if (api.isAxiosError(err)) {
           message =
-            err.response?.data?.message ||
-            err.response?.data?.error ||
-            message;
+            err.response?.data?.message || err.response?.data?.error || message;
         }
         setUpload(null);
         setUploadError(String(message));
@@ -174,9 +174,7 @@ export const BackupImportProvider: React.FC<{ children: React.ReactNode }> = ({
         let message = "Failed to start restore from Google Drive.";
         if (api.isAxiosError(err)) {
           message =
-            err.response?.data?.message ||
-            err.response?.data?.error ||
-            message;
+            err.response?.data?.message || err.response?.data?.error || message;
         }
         setUploadError(String(message));
         return false;
@@ -189,7 +187,9 @@ export const BackupImportProvider: React.FC<{ children: React.ReactNode }> = ({
     setUploadError(null);
     if (job && job.status !== "running" && job.status !== "downloading") {
       dismissedJobIdRef.current = job.id;
-      void api.api.delete(`/import/excalidash/jobs/${encodeURIComponent(job.id)}`).catch(() => {});
+      void api.api
+        .delete(`/import/excalidash/jobs/${encodeURIComponent(job.id)}`)
+        .catch(() => {});
       setJob(null);
     }
   }, [job]);

@@ -24,10 +24,7 @@ import {
   DrawingSanitizationError,
 } from "./security";
 import { config } from "./config";
-import {
-  setupSentryExpressErrorHandler,
-  flushSentry,
-} from "./sentry";
+import { setupSentryExpressErrorHandler, flushSentry } from "./sentry";
 import { authModeService, requireAuth, optionalAuth } from "./middleware/auth";
 import { errorHandler, asyncHandler } from "./middleware/errorHandler";
 import { createAuthRouter } from "./auth";

@@ -156,8 +156,7 @@ export const writeExcalidashBackupToWritable = async (
     (collection) => collection.id === trashCollectionId,
   );
   const normalizedUserCollections = userCollections.filter(
-    (collection) =>
-      !(hasInternalTrashCollection && collection.id === "trash"),
+    (collection) => !(hasInternalTrashCollection && collection.id === "trash"),
   );
   const hasTrashDrawings = drawings.some((drawing) =>
     isTrashCollectionId(drawing.collectionId, userId),
@@ -260,7 +259,9 @@ export const writeExcalidashBackupToWritable = async (
 
   // Pass 1: validate managed images before writing any bytes.
   for (const drawing of drawings) {
-    const reportMissing = recovery ? makeMissingReporter(drawing.id) : undefined;
+    const reportMissing = recovery
+      ? makeMissingReporter(drawing.id)
+      : undefined;
     const [scene, storedFiles] = await Promise.all([
       prisma.drawing.findUnique({
         where: { id: drawing.id },
@@ -364,7 +365,9 @@ export const writeExcalidashBackupToWritable = async (
   async function* streamDrawingJson(
     drawing: DrawingManifestSource,
   ): AsyncGenerator<string, void, void> {
-    const reportMissing = recovery ? makeMissingReporter(drawing.id) : undefined;
+    const reportMissing = recovery
+      ? makeMissingReporter(drawing.id)
+      : undefined;
     const storedFiles = await loadStoredFiles(drawing.id);
     const managedDataUrls = new Map<string, string>();
     const bundledDataUrls = new Map<string, string>();

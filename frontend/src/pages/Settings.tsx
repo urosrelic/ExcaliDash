@@ -249,11 +249,9 @@ export const Settings: React.FC = () => {
             typeof event.total === "number" && event.total > 0
               ? event.total
               : undefined;
-          const xhr = (
-            event.event?.target as {
-              getResponseHeader?: (name: string) => string | null;
-            } | null
-          );
+          const xhr = event.event?.target as {
+            getResponseHeader?: (name: string) => string | null;
+          } | null;
           const headerEst = Number(
             xhr?.getResponseHeader?.("x-excalidash-estimated-bytes") || 0,
           );

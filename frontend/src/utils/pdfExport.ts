@@ -121,7 +121,10 @@ const applyDarkModeFilter = (color: RgbaColor): RgbaColor => {
   };
 };
 
-const parseCssColor = (raw: string | null | undefined, darkMode: boolean): RgbaColor | null => {
+const parseCssColor = (
+  raw: string | null | undefined,
+  darkMode: boolean,
+): RgbaColor | null => {
   if (!raw) return null;
   const trimmed = raw.trim().toLowerCase();
   if (!trimmed || trimmed === "none" || trimmed === "transparent") return null;
@@ -284,7 +287,9 @@ const parseTransformAttribute = (transform: string | null): Matrix2D | null => {
   while ((match = regex.exec(transform)) !== null) {
     matched = true;
     const fn = match[1].toLowerCase();
-    const nums = (match[2].match(/[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?/gi) || []).map(Number);
+    const nums = (
+      match[2].match(/[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?/gi) || []
+    ).map(Number);
 
     let m: Matrix2D = [1, 0, 0, 1, 0, 0];
     if (fn === "matrix" && nums.length >= 6) {
@@ -361,14 +366,21 @@ const arcToCubicBeziers = (
   const ry2 = ry * ry;
   const num = Math.max(0, rx2 * ry2 - rx2 * y1pSq - ry2 * x1pSq);
   const den = rx2 * y1pSq + ry2 * x1pSq;
-  const coef = (largeArcFlag === sweepFlag ? -1 : 1) * Math.sqrt(den === 0 ? 0 : num / den);
+  const coef =
+    (largeArcFlag === sweepFlag ? -1 : 1) *
+    Math.sqrt(den === 0 ? 0 : num / den);
   const cxp = coef * ((rx * y1p) / ry);
   const cyp = coef * (-(ry * x1p) / rx);
 
   const cx = cosPhi * cxp - sinPhi * cyp + (x1 + x2) / 2;
   const cy = sinPhi * cxp + cosPhi * cyp + (y1 + y2) / 2;
 
-  const angleBetween = (ux: number, uy: number, vx: number, vy: number): number => {
+  const angleBetween = (
+    ux: number,
+    uy: number,
+    vx: number,
+    vy: number,
+  ): number => {
     const dot = ux * vx + uy * vy;
     const len = Math.hypot(ux, uy) * Math.hypot(vx, vy);
     const cosA = len === 0 ? 1 : Math.max(-1, Math.min(1, dot / len));
@@ -418,7 +430,14 @@ export const svgPathToPdfOps = (d: string): string => {
   const len = d.length;
 
   const skipWs = () => {
-    while (i < len && (d[i] === " " || d[i] === "\t" || d[i] === "\n" || d[i] === "\r" || d[i] === ",")) {
+    while (
+      i < len &&
+      (d[i] === " " ||
+        d[i] === "\t" ||
+        d[i] === "\n" ||
+        d[i] === "\r" ||
+        d[i] === ",")
+    ) {
       i++;
     }
   };
@@ -551,14 +570,24 @@ export const svgPathToPdfOps = (d: string): string => {
       const y2 = readNumber();
       const x = readNumber();
       const y = readNumber();
-      if (x1 === null || y1 === null || x2 === null || y2 === null || x === null || y === null) break;
+      if (
+        x1 === null ||
+        y1 === null ||
+        x2 === null ||
+        y2 === null ||
+        x === null ||
+        y === null
+      )
+        break;
       const ax1 = isRel ? cx + x1 : x1;
       const ay1 = isRel ? cy + y1 : y1;
       const ax2 = isRel ? cx + x2 : x2;
       const ay2 = isRel ? cy + y2 : y2;
       const ax = isRel ? cx + x : x;
       const ay = isRel ? cy + y : y;
-      ops.push(`${fmt(ax1)} ${fmt(ay1)} ${fmt(ax2)} ${fmt(ay2)} ${fmt(ax)} ${fmt(ay)} c`);
+      ops.push(
+        `${fmt(ax1)} ${fmt(ay1)} ${fmt(ax2)} ${fmt(ay2)} ${fmt(ax)} ${fmt(ay)} c`,
+      );
       lastCubicX = ax2;
       lastCubicY = ay2;
       cx = ax;
@@ -579,7 +608,9 @@ export const svgPathToPdfOps = (d: string): string => {
       const ay2 = isRel ? cy + y2 : y2;
       const ax = isRel ? cx + x : x;
       const ay = isRel ? cy + y : y;
-      ops.push(`${fmt(ax1)} ${fmt(ay1)} ${fmt(ax2)} ${fmt(ay2)} ${fmt(ax)} ${fmt(ay)} c`);
+      ops.push(
+        `${fmt(ax1)} ${fmt(ay1)} ${fmt(ax2)} ${fmt(ay2)} ${fmt(ax)} ${fmt(ay)} c`,
+      );
       lastCubicX = ax2;
       lastCubicY = ay2;
       cx = ax;
@@ -602,7 +633,9 @@ export const svgPathToPdfOps = (d: string): string => {
       const cp1y = cy + (2 / 3) * (aqy - cy);
       const cp2x = ax + (2 / 3) * (aqx - ax);
       const cp2y = ay + (2 / 3) * (aqy - ay);
-      ops.push(`${fmt(cp1x)} ${fmt(cp1y)} ${fmt(cp2x)} ${fmt(cp2y)} ${fmt(ax)} ${fmt(ay)} c`);
+      ops.push(
+        `${fmt(cp1x)} ${fmt(cp1y)} ${fmt(cp2x)} ${fmt(cp2y)} ${fmt(ax)} ${fmt(ay)} c`,
+      );
       lastQuadX = aqx;
       lastQuadY = aqy;
       cx = ax;
@@ -623,7 +656,9 @@ export const svgPathToPdfOps = (d: string): string => {
       const cp1y = cy + (2 / 3) * (aqy - cy);
       const cp2x = ax + (2 / 3) * (aqx - ax);
       const cp2y = ay + (2 / 3) * (aqy - ay);
-      ops.push(`${fmt(cp1x)} ${fmt(cp1y)} ${fmt(cp2x)} ${fmt(cp2y)} ${fmt(ax)} ${fmt(ay)} c`);
+      ops.push(
+        `${fmt(cp1x)} ${fmt(cp1y)} ${fmt(cp2x)} ${fmt(cp2y)} ${fmt(ax)} ${fmt(ay)} c`,
+      );
       lastQuadX = aqx;
       lastQuadY = aqy;
       cx = ax;
@@ -653,9 +688,21 @@ export const svgPathToPdfOps = (d: string): string => {
       }
       const ax = isRel ? cx + x : x;
       const ay = isRel ? cy + y : y;
-      const curves = arcToCubicBeziers(cx, cy, rx, ry, rot, largeArc, sweep, ax, ay);
+      const curves = arcToCubicBeziers(
+        cx,
+        cy,
+        rx,
+        ry,
+        rot,
+        largeArc,
+        sweep,
+        ax,
+        ay,
+      );
       for (const [c1x, c1y, c2x, c2y, ex, ey] of curves) {
-        ops.push(`${fmt(c1x)} ${fmt(c1y)} ${fmt(c2x)} ${fmt(c2y)} ${fmt(ex)} ${fmt(ey)} c`);
+        ops.push(
+          `${fmt(c1x)} ${fmt(c1y)} ${fmt(c2x)} ${fmt(c2y)} ${fmt(ex)} ${fmt(ey)} c`,
+        );
       }
       cx = ax;
       cy = ay;
@@ -710,8 +757,12 @@ const shapeElementToPdfPath = (el: Element): string => {
   if (tag === "circle" || tag === "ellipse") {
     const cx = parseFloat(el.getAttribute("cx") || "0");
     const cy = parseFloat(el.getAttribute("cy") || "0");
-    const rx = parseFloat(el.getAttribute(tag === "circle" ? "r" : "rx") || "0");
-    const ry = parseFloat(el.getAttribute(tag === "circle" ? "r" : "ry") || "0");
+    const rx = parseFloat(
+      el.getAttribute(tag === "circle" ? "r" : "rx") || "0",
+    );
+    const ry = parseFloat(
+      el.getAttribute(tag === "circle" ? "r" : "ry") || "0",
+    );
     if (rx <= 0 || ry <= 0) return "";
     const kx = rx * KAPPA;
     const ky = ry * KAPPA;
@@ -755,7 +806,9 @@ const deflateZlib = async (
   try {
     const copy = new Uint8Array(bytes.byteLength);
     copy.set(bytes);
-    const stream = new Blob([copy]).stream().pipeThrough(new CompressionStream("deflate"));
+    const stream = new Blob([copy])
+      .stream()
+      .pipeThrough(new CompressionStream("deflate"));
     const compressedBuffer = await new Response(stream).arrayBuffer();
     return { data: new Uint8Array(compressedBuffer), compressed: true };
   } catch {
@@ -876,7 +929,8 @@ const renderTextElementToAsset = async (
 
   const textWidth = Math.max(
     metrics.width,
-    (metrics.actualBoundingBoxLeft || 0) + (metrics.actualBoundingBoxRight || 0),
+    (metrics.actualBoundingBoxLeft || 0) +
+      (metrics.actualBoundingBoxRight || 0),
     fontSize * 0.5,
   );
   const ascent =
@@ -895,7 +949,11 @@ const renderTextElementToAsset = async (
   const db = style.dominantBaseline.toLowerCase();
   if (db === "central" || db === "middle") {
     baselineOffsetY = (ascent - descent) / 2;
-  } else if (db === "hanging" || db === "text-before-edge" || db === "text-top") {
+  } else if (
+    db === "hanging" ||
+    db === "text-before-edge" ||
+    db === "text-top"
+  ) {
     baselineOffsetY = ascent;
   } else if (db === "text-after-edge" || db === "text-bottom") {
     baselineOffsetY = -descent;
@@ -959,7 +1017,10 @@ const getSvgViewBox = (
   let vbH = parseFloat(svg.getAttribute("height") || "600");
 
   if (viewBoxAttr) {
-    const parts = viewBoxAttr.trim().split(/[\s,]+/).map(Number);
+    const parts = viewBoxAttr
+      .trim()
+      .split(/[\s,]+/)
+      .map(Number);
     if (parts.length === 4 && parts.every(Number.isFinite)) {
       [minX, minY, vbW, vbH] = parts;
     }
@@ -1040,15 +1101,31 @@ const convertSvgToVectorPdfPage = async (
     }
   };
 
-  const walkNode = async (el: Element, parentStyle: InheritedStyle): Promise<void> => {
+  const walkNode = async (
+    el: Element,
+    parentStyle: InheritedStyle,
+  ): Promise<void> => {
     const tag = el.tagName.toLowerCase();
-    if (tag === "defs" || tag === "style" || tag === "metadata" || tag === "title" || tag === "desc" || tag === "clippath" || tag === "mask") {
+    if (
+      tag === "defs" ||
+      tag === "style" ||
+      tag === "metadata" ||
+      tag === "title" ||
+      tag === "desc" ||
+      tag === "clippath" ||
+      tag === "mask"
+    ) {
       return;
     }
 
     const inline = parseInlineStyle(el.getAttribute("style"));
-    if (inline.display === "none" || el.getAttribute("display") === "none") return;
-    if (inline.visibility === "hidden" || el.getAttribute("visibility") === "hidden") return;
+    if (inline.display === "none" || el.getAttribute("display") === "none")
+      return;
+    if (
+      inline.visibility === "hidden" ||
+      el.getAttribute("visibility") === "hidden"
+    )
+      return;
 
     const style = resolveStyle(el, parentStyle);
     const matrix = parseTransformAttribute(el.getAttribute("transform"));
@@ -1078,7 +1155,12 @@ const convertSvgToVectorPdfPage = async (
         const alpha = clamp01(style.opacity * style.fillOpacity * fillColor.a);
         if (alpha > 0) {
           const assetName = `Im${images.length}`;
-          const rendered = await renderTextElementToAsset(el, style, fillColor, assetName);
+          const rendered = await renderTextElementToAsset(
+            el,
+            style,
+            fillColor,
+            assetName,
+          );
           if (rendered) {
             images.push(rendered.asset);
             ops.push("q");
@@ -1105,9 +1187,18 @@ const convertSvgToVectorPdfPage = async (
           const img = await loadImageElement(href);
           const canvas = document.createElement("canvas");
           const maxDim = 2400;
-          const imgScale = Math.min(1, maxDim / Math.max(img.naturalWidth || w, img.naturalHeight || h, 1));
-          canvas.width = Math.max(1, Math.round((img.naturalWidth || w) * imgScale));
-          canvas.height = Math.max(1, Math.round((img.naturalHeight || h) * imgScale));
+          const imgScale = Math.min(
+            1,
+            maxDim / Math.max(img.naturalWidth || w, img.naturalHeight || h, 1),
+          );
+          canvas.width = Math.max(
+            1,
+            Math.round((img.naturalWidth || w) * imgScale),
+          );
+          canvas.height = Math.max(
+            1,
+            Math.round((img.naturalHeight || h) * imgScale),
+          );
           const ctx = canvas.getContext("2d");
           if (ctx) {
             ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
@@ -1132,7 +1223,9 @@ const convertSvgToVectorPdfPage = async (
       if (pathOps) {
         const fillColor = parseCssColor(style.fill, darkMode);
         const strokeColor = parseCssColor(style.stroke, darkMode);
-        const fillAlpha = fillColor ? clamp01(style.opacity * style.fillOpacity * fillColor.a) : 0;
+        const fillAlpha = fillColor
+          ? clamp01(style.opacity * style.fillOpacity * fillColor.a)
+          : 0;
         const strokeAlpha =
           strokeColor && style.strokeWidth > 0
             ? clamp01(style.opacity * style.strokeOpacity * strokeColor.a)
@@ -1143,19 +1236,34 @@ const convertSvgToVectorPdfPage = async (
         if (doFill || doStroke) {
           ops.push("q");
           if (fillAlpha < 0.999 || strokeAlpha < 0.999) {
-            const gsName = getExtGStateName(doFill ? fillAlpha : 1, doStroke ? strokeAlpha : 1);
+            const gsName = getExtGStateName(
+              doFill ? fillAlpha : 1,
+              doStroke ? strokeAlpha : 1,
+            );
             ops.push(`/${gsName} gs`);
           }
           if (doFill && fillColor) {
-            ops.push(`${fmt(fillColor.r)} ${fmt(fillColor.g)} ${fmt(fillColor.b)} rg`);
+            ops.push(
+              `${fmt(fillColor.r)} ${fmt(fillColor.g)} ${fmt(fillColor.b)} rg`,
+            );
           }
           if (doStroke && strokeColor) {
-            ops.push(`${fmt(strokeColor.r)} ${fmt(strokeColor.g)} ${fmt(strokeColor.b)} RG`);
+            ops.push(
+              `${fmt(strokeColor.r)} ${fmt(strokeColor.g)} ${fmt(strokeColor.b)} RG`,
+            );
             ops.push(`${fmt(style.strokeWidth)} w`);
             const cap =
-              style.strokeLinecap === "round" ? 1 : style.strokeLinecap === "square" ? 2 : 0;
+              style.strokeLinecap === "round"
+                ? 1
+                : style.strokeLinecap === "square"
+                  ? 2
+                  : 0;
             const join =
-              style.strokeLinejoin === "round" ? 1 : style.strokeLinejoin === "bevel" ? 2 : 0;
+              style.strokeLinejoin === "round"
+                ? 1
+                : style.strokeLinejoin === "bevel"
+                  ? 2
+                  : 0;
             ops.push(`${cap} J`);
             ops.push(`${join} j`);
             if (style.strokeDasharray && style.strokeDasharray !== "none") {
@@ -1164,7 +1272,9 @@ const convertSvgToVectorPdfPage = async (
                 .map(Number)
                 .filter((n) => Number.isFinite(n) && n >= 0);
               if (dashes.length > 0) {
-                ops.push(`[${dashes.map(fmt).join(" ")}] ${fmt(style.strokeDashoffset)} d`);
+                ops.push(
+                  `[${dashes.map(fmt).join(" ")}] ${fmt(style.strokeDashoffset)} d`,
+                );
               }
             }
           }
@@ -1219,8 +1329,8 @@ export const buildVectorPdf = async (
   // PDF 1.4 header + binary marker bytes
   pushBytes(
     new Uint8Array([
-      0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x34, 0x0a,
-      0x25, 0xe2, 0xe3, 0xcf, 0xd3, 0x0a,
+      0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x34, 0x0a, 0x25, 0xe2, 0xe3,
+      0xcf, 0xd3, 0x0a,
     ]),
   );
 
@@ -1233,11 +1343,13 @@ export const buildVectorPdf = async (
       const smaskObjId = img.alphaBytes ? nextObjId++ : null;
       return { img, imgObjId, smaskObjId };
     });
-    const gsPlans = Array.from(page.extGStates.entries()).map(([name, val]) => ({
-      name,
-      val,
-      objId: nextObjId++,
-    }));
+    const gsPlans = Array.from(page.extGStates.entries()).map(
+      ([name, val]) => ({
+        name,
+        val,
+        objId: nextObjId++,
+      }),
+    );
     return { page, pageObjId, contentObjId, imagePlans, gsPlans };
   });
 
@@ -1267,7 +1379,8 @@ export const buildVectorPdf = async (
 
     const resourcesParts: string[] = [];
     if (xObjectEntries) resourcesParts.push(`/XObject << ${xObjectEntries} >>`);
-    if (extGStateEntries) resourcesParts.push(`/ExtGState << ${extGStateEntries} >>`);
+    if (extGStateEntries)
+      resourcesParts.push(`/ExtGState << ${extGStateEntries} >>`);
 
     objectOffsets[plan.pageObjId] = offset;
     pushAscii(
