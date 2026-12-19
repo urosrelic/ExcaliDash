@@ -605,11 +605,9 @@ export const registerGoogleDriveBackupRoutes = (
       if (!req.user) return res.status(401).json({ error: "Unauthorized" });
       const { configured, clientId } = getOAuthConfig();
       if (!configured) {
-        return res
-          .status(503)
-          .json({
-            error: "Google Drive backup is not configured on this server.",
-          });
+        return res.status(503).json({
+          error: "Google Drive backup is not configured on this server.",
+        });
       }
       const origin = resolveRequestOrigin(req);
       const redirectUri = `${origin}/api/export/google-drive/callback`;
@@ -763,11 +761,9 @@ export const registerGoogleDriveBackupRoutes = (
     asyncHandler(async (req, res) => {
       if (!req.user) return res.status(401).json({ error: "Unauthorized" });
       if (!getOAuthConfig().configured) {
-        return res
-          .status(503)
-          .json({
-            error: "Google Drive backup is not configured on this server.",
-          });
+        return res.status(503).json({
+          error: "Google Drive backup is not configured on this server.",
+        });
       }
       const existing = await prisma.googleDriveBackup.findUnique({
         where: { userId: req.user.id },

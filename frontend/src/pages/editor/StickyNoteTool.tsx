@@ -43,7 +43,7 @@ const BG_COLORS = [
   { label: "Peach", value: "#ffd8a8" },
 ] as const;
 
-const ff = FONT_FAMILY as Record<string, number>;
+const ff = (FONT_FAMILY ?? {}) as Record<string, number>;
 const FONT_FAMILIES = [
   { id: ff.Excalifont ?? 5, label: "Excalifont (Hand-drawn)", kind: "hand" },
   { id: ff.Nunito ?? 6, label: "Nunito (Normal)", kind: "normal" },
@@ -189,7 +189,7 @@ const StickyNoteIcon = () => (
 
 type StickyNoteToolProps = {
   containerRef: React.RefObject<HTMLDivElement>;
-  excalidrawAPI: React.MutableRefObject<any>;
+  excalidrawAPIRef: React.MutableRefObject<any>;
   canEdit: boolean;
   isReady: boolean;
   isHistoryOpen: boolean;
@@ -197,7 +197,7 @@ type StickyNoteToolProps = {
 
 export const StickyNoteTool: React.FC<StickyNoteToolProps> = ({
   containerRef,
-  excalidrawAPI,
+  excalidrawAPIRef,
   canEdit,
   isReady,
   isHistoryOpen,
@@ -215,9 +215,11 @@ export const StickyNoteTool: React.FC<StickyNoteToolProps> = ({
   } | null>(null);
 
   const isActiveRef = useRef(isActive);
-  isActiveRef.current = isActive;
   const defaultsRef = useRef(defaults);
-  defaultsRef.current = defaults;
+  useEffect(() => {
+    isActiveRef.current = isActive;
+    defaultsRef.current = defaults;
+  }, [isActive, defaults]);
   const spacePressedRef = useRef(false);
   const dragOriginRef = useRef<{
     pointerId: number;
@@ -228,6 +230,7 @@ export const StickyNoteTool: React.FC<StickyNoteToolProps> = ({
   } | null>(null);
 
   const saveDefaults = useCallback((next: StickyNoteStyle) => {
+    defaultsRef.current = next;
     setDefaults(next);
     try {
       window.localStorage.setItem(DEFAULTS_STORAGE_KEY, JSON.stringify(next));
@@ -237,28 +240,30 @@ export const StickyNoteTool: React.FC<StickyNoteToolProps> = ({
   }, []);
 
   const activate = useCallback(() => {
-    const api = excalidrawAPI.current;
+    const api = excalidrawAPIRef.current;
     if (!api || !canEdit || isHistoryOpen) return;
     if (typeof api.setActiveTool === "function") {
       api.setActiveTool({ type: "custom", customType: CUSTOM_TOOL_NAME });
     }
     setPanelStyle(defaultsRef.current);
+    isActiveRef.current = true;
     setIsActive(true);
-  }, [canEdit, excalidrawAPI, isHistoryOpen]);
+  }, [canEdit, excalidrawAPIRef, isHistoryOpen]);
 
   const deactivate = useCallback(
     (switchToSelection = false) => {
+      isActiveRef.current = false;
       setIsActive(false);
       setDragBox(null);
       dragOriginRef.current = null;
       if (switchToSelection) {
-        const api = excalidrawAPI.current;
+        const api = excalidrawAPIRef.current;
         if (api && typeof api.setActiveTool === "function") {
           api.setActiveTool({ type: "selection" });
         }
       }
     },
-    [excalidrawAPI],
+    [excalidrawAPIRef],
   );
 
   const toggle = useCallback(() => {
@@ -272,6 +277,12 @@ export const StickyNoteTool: React.FC<StickyNoteToolProps> = ({
 
   // Allow Hamburger menu to activate Sticky Note
   useEffect(() => {
+    if (
+      typeof window === "undefined" ||
+      typeof window.addEventListener !== "function"
+    ) {
+      return;
+    }
     const onActivateEvent = (e: Event) => {
       if ((e as CustomEvent<string>).detail === CUSTOM_TOOL_NAME) activate();
     };
@@ -288,7 +299,7 @@ export const StickyNoteTool: React.FC<StickyNoteToolProps> = ({
     }
     let lastSig = "";
     const sync = () => {
-      const api = excalidrawAPI.current;
+      const api = excalidrawAPIRef?.current;
       if (!api?.getAppState || !api?.getSceneElements) return;
       const appState = api.getAppState();
       const tool = appState?.activeTool;
@@ -375,11 +386,11 @@ export const StickyNoteTool: React.FC<StickyNoteToolProps> = ({
     sync();
     const interval = window.setInterval(sync, 120);
     return () => window.clearInterval(interval);
-  }, [canEdit, deactivate, excalidrawAPI, isHistoryOpen, isReady]);
+  }, [canEdit, deactivate, excalidrawAPIRef, isHistoryOpen, isReady]);
 
   // Toggle CSS classes on container for cursor & hiding native shape panel
   useEffect(() => {
-    const container = containerRef.current;
+    const container = containerRef?.current;
     if (!container) return;
     const active = isActive && canEdit && !isHistoryOpen;
     const selected = selectedNoteIds.length > 0 && canEdit && !isHistoryOpen;
@@ -392,7 +403,7 @@ export const StickyNoteTool: React.FC<StickyNoteToolProps> = ({
 
   // Mount Sticky Note button right after Text (T) in Excalidraw's toolbar
   useEffect(() => {
-    const container = containerRef.current;
+    const container = containerRef?.current;
     if (!container || !canEdit || !isReady) {
       setPortalHost(null);
       return;
@@ -443,6 +454,12 @@ export const StickyNoteTool: React.FC<StickyNoteToolProps> = ({
 
   // Keyboard shortcut: N activates sticky note tool, Escape exits
   useEffect(() => {
+    if (
+      typeof window === "undefined" ||
+      typeof window.addEventListener !== "function"
+    ) {
+      return;
+    }
     const isTypingTarget = (target: EventTarget | null) => {
       if (!(target instanceof HTMLElement)) return false;
       const tag = target.tagName;
@@ -489,7 +506,7 @@ export const StickyNoteTool: React.FC<StickyNoteToolProps> = ({
 
   // Click or drag on canvas to place a sticky note and start typing immediately
   useEffect(() => {
-    const container = containerRef.current;
+    const container = containerRef?.current;
     if (!container || !isActive || !canEdit || isHistoryOpen) return;
 
     const isCanvasTarget = (target: EventTarget | null): boolean =>
@@ -502,7 +519,7 @@ export const StickyNoteTool: React.FC<StickyNoteToolProps> = ({
       width: number,
       height: number,
     ) => {
-      const api = excalidrawAPI.current;
+      const api = excalidrawAPIRef.current;
       if (!api) return;
       const style = defaultsRef.current;
 
@@ -567,7 +584,7 @@ export const StickyNoteTool: React.FC<StickyNoteToolProps> = ({
       if (e.button !== 0 || spacePressedRef.current) return;
       if (dragOriginRef.current !== null) return;
 
-      const api = excalidrawAPI.current;
+      const api = excalidrawAPIRef.current;
       if (!api) return;
       const pt = viewportToSceneCoords(e.clientX, e.clientY, api.getAppState());
       e.preventDefault();
@@ -609,7 +626,7 @@ export const StickyNoteTool: React.FC<StickyNoteToolProps> = ({
       dragOriginRef.current = null;
       setDragBox(null);
 
-      const api = excalidrawAPI.current;
+      const api = excalidrawAPIRef.current;
       if (!api) return;
       const endPt = viewportToSceneCoords(
         e.clientX,
@@ -654,7 +671,7 @@ export const StickyNoteTool: React.FC<StickyNoteToolProps> = ({
     canEdit,
     containerRef,
     deactivate,
-    excalidrawAPI,
+    excalidrawAPIRef,
     isActive,
     isHistoryOpen,
   ]);
@@ -666,7 +683,7 @@ export const StickyNoteTool: React.FC<StickyNoteToolProps> = ({
       saveDefaults({ ...defaultsRef.current, ...patch });
 
       if (selectedNoteIds.length === 0) return;
-      const api = excalidrawAPI.current;
+      const api = excalidrawAPIRef.current;
       if (!api?.getSceneElementsIncludingDeleted || !api?.updateScene) return;
 
       const idSet = new Set(selectedNoteIds);
@@ -710,13 +727,13 @@ export const StickyNoteTool: React.FC<StickyNoteToolProps> = ({
       });
       if (typeof api.refresh === "function") api.refresh();
     },
-    [excalidrawAPI, panelStyle, saveDefaults, selectedNoteIds],
+    [excalidrawAPIRef, panelStyle, saveDefaults, selectedNoteIds],
   );
 
   const reorderLayers = useCallback(
     (direction: "back" | "backward" | "forward" | "front") => {
       if (selectedNoteIds.length === 0) return;
-      const api = excalidrawAPI.current;
+      const api = excalidrawAPIRef.current;
       if (!api?.getSceneElementsIncludingDeleted || !api?.updateScene) return;
 
       const idSet = new Set(selectedNoteIds);
@@ -752,7 +769,7 @@ export const StickyNoteTool: React.FC<StickyNoteToolProps> = ({
       });
       if (typeof api.refresh === "function") api.refresh();
     },
-    [excalidrawAPI, selectedNoteIds],
+    [excalidrawAPIRef, selectedNoteIds],
   );
 
   const showLeftPanel =

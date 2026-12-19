@@ -3,7 +3,7 @@ import { CaptureUpdateAction } from "@excalidraw/excalidraw";
 import { Map as MapIcon, Maximize2, Minimize2, Scan, X } from "lucide-react";
 
 type MinimapOverlayProps = {
-  excalidrawAPI: React.MutableRefObject<any>;
+  excalidrawAPIRef: React.MutableRefObject<any>;
   canvasTheme: "light" | "dark";
   isReady: boolean;
   isHistoryOpen: boolean;
@@ -50,7 +50,7 @@ const getElementBounds = (
 };
 
 export const MinimapOverlay: React.FC<MinimapOverlayProps> = ({
-  excalidrawAPI,
+  excalidrawAPIRef,
   canvasTheme,
   isReady,
   isHistoryOpen,
@@ -73,7 +73,7 @@ export const MinimapOverlay: React.FC<MinimapOverlayProps> = ({
 
   const drawMinimap = useCallback(() => {
     const canvas = canvasRef.current;
-    const api = excalidrawAPI.current;
+    const api = excalidrawAPIRef.current;
     if (!canvas || !api) return;
 
     const dpr = window.devicePixelRatio || 1;
@@ -280,7 +280,7 @@ export const MinimapOverlay: React.FC<MinimapOverlayProps> = ({
     ctx.strokeRect(vx, vy, vw, vh);
 
     ctx.restore();
-  }, [canvasTheme, excalidrawAPI, isMinimapExpanded, minimapH, minimapW]);
+  }, [canvasTheme, excalidrawAPIRef, isMinimapExpanded, minimapH, minimapW]);
 
   useEffect(() => {
     if (!isReady || !isMinimapOpen || isHistoryOpen) return;
@@ -293,7 +293,7 @@ export const MinimapOverlay: React.FC<MinimapOverlayProps> = ({
     (clientX: number, clientY: number) => {
       const canvas = canvasRef.current;
       const tf = mapTransformRef.current;
-      const api = excalidrawAPI.current;
+      const api = excalidrawAPIRef.current;
       if (!canvas || !tf || !api) return;
       const rect = canvas.getBoundingClientRect();
       const mx = clientX - rect.left;
@@ -315,7 +315,7 @@ export const MinimapOverlay: React.FC<MinimapOverlayProps> = ({
       });
       drawMinimap();
     },
-    [drawMinimap, excalidrawAPI],
+    [drawMinimap, excalidrawAPIRef],
   );
 
   if (isHistoryOpen || !isMinimapOpen) return null;

@@ -175,7 +175,7 @@ jobs:
   release-metadata:
     name: Release Metadata
     needs: [changes, backend-tests, repo-checks, e2e-tests]
-    if: needs.changes.outputs.application == 'true'
+    if: github.repository == 'ZimengXiong/ExcaliDash' && needs.changes.outputs.application == 'true'
     runs-on: ubuntu-24.04
     outputs:
       stable: ${{ steps.metadata.outputs.stable }}

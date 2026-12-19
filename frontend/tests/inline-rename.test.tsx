@@ -18,6 +18,9 @@ vi.mock("@excalidraw/excalidraw", () => {
       Separator: () => null,
       DefaultItems: {},
     }),
+    CaptureUpdateAction: { IMMEDIATELY: "IMMEDIATELY", NEVER: "NEVER" },
+    FONT_FAMILY: { Excalifont: 5, Nunito: 6, Cascadia: 3, Lilita: 7 },
+    convertToExcalidrawElements: vi.fn((els) => els),
     exportToSvg: vi.fn(),
   };
 });
@@ -305,6 +308,7 @@ describe("editor header rename", () => {
       autosaveFailing: false,
       drawingName: "Drawing",
       editorContainerRef: { current: null },
+      excalidrawAPIRef: { current: null },
       initialData: { elements: [] },
       isHeaderVisible: true,
       isHistoryOpen: false,

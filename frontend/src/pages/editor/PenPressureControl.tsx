@@ -259,7 +259,7 @@ export const PressureControlBody: React.FC<PressureControlBodyProps> = ({
 
 type PenPressureRuntimeProps = {
   containerRef: React.RefObject<HTMLDivElement>;
-  excalidrawAPI: React.MutableRefObject<any>;
+  excalidrawAPIRef: React.MutableRefObject<any>;
   canEdit: boolean;
   isReady: boolean;
   isHistoryOpen: boolean;
@@ -271,7 +271,7 @@ type PenPressureRuntimeProps = {
 
 export const PenPressureRuntime: React.FC<PenPressureRuntimeProps> = ({
   containerRef,
-  excalidrawAPI,
+  excalidrawAPIRef,
   canEdit,
   isReady,
   isHistoryOpen,
@@ -284,9 +284,11 @@ export const PenPressureRuntime: React.FC<PenPressureRuntimeProps> = ({
   const [showInLeftPanel, setShowInLeftPanel] = useState(false);
 
   const modeRef = useRef(pressureMode);
-  modeRef.current = pressureMode;
   const sensitivityRef = useRef(sensitivity);
-  sensitivityRef.current = sensitivity;
+  useEffect(() => {
+    modeRef.current = pressureMode;
+    sensitivityRef.current = sensitivity;
+  }, [pressureMode, sensitivity]);
   const knownStrokeIdsRef = useRef<Set<string>>(new Set());
   const capturedPressuresRef = useRef<number[]>([]);
   const isDrawingRef = useRef(false);
@@ -301,19 +303,19 @@ export const PenPressureRuntime: React.FC<PenPressureRuntimeProps> = ({
 
   // Sync Excalidraw's built-in penMode (palm rejection)
   useEffect(() => {
-    const api = excalidrawAPI.current;
+    const api = excalidrawAPIRef?.current;
     if (!isReady || !api || typeof api.updateScene !== "function") return;
     if (Boolean(api.getAppState?.()?.penMode) === penModeEnabled) return;
     api.updateScene({
       appState: { penMode: penModeEnabled },
       captureUpdate: CaptureUpdateAction.NEVER,
     });
-  }, [excalidrawAPI, isReady, penModeEnabled]);
+  }, [excalidrawAPIRef, isReady, penModeEnabled]);
 
   // Apply chosen pressure mode to currently selected freedraw elements too
   const applyModeToSelected = useCallback(
     (nextMode: PressureMode, nextSensitivity: number) => {
-      const api = excalidrawAPI.current;
+      const api = excalidrawAPIRef.current;
       if (!api || !canEdit) return;
       const appState = api.getAppState?.();
       const selectedIds = appState?.selectedElementIds || {};
@@ -373,7 +375,7 @@ export const PenPressureRuntime: React.FC<PenPressureRuntimeProps> = ({
         });
       }
     },
-    [canEdit, excalidrawAPI],
+    [canEdit, excalidrawAPIRef],
   );
 
   const handleModeChange = useCallback(
@@ -386,7 +388,7 @@ export const PenPressureRuntime: React.FC<PenPressureRuntimeProps> = ({
 
   // Mount Pressure section natively inside Excalidraw's left stroke-style panel when Draw (P) or freedraw is selected
   useEffect(() => {
-    const container = containerRef.current;
+    const container = containerRef?.current;
     if (!container || !canEdit || !isReady || isHistoryOpen) {
       setPanelSlot(null);
       setShowInLeftPanel(false);
@@ -396,7 +398,7 @@ export const PenPressureRuntime: React.FC<PenPressureRuntimeProps> = ({
     let currentSlot: HTMLElement | null = null;
 
     const syncSlot = () => {
-      const api = excalidrawAPI.current;
+      const api = excalidrawAPIRef.current;
       const appState = api?.getAppState?.();
       const toolType = appState?.activeTool?.type;
       const selectedIds = appState?.selectedElementIds || {};
@@ -467,16 +469,16 @@ export const PenPressureRuntime: React.FC<PenPressureRuntimeProps> = ({
       }
       setPanelSlot(null);
     };
-  }, [canEdit, containerRef, excalidrawAPI, isHistoryOpen, isReady]);
+  }, [canEdit, containerRef, excalidrawAPIRef, isHistoryOpen, isReady]);
 
   // Capture stylus pressure while drawing when explicit "pen" sensitivity mode is selected
   useEffect(() => {
-    const container = containerRef.current;
+    const container = containerRef?.current;
     if (!container || !canEdit || !isReady || isHistoryOpen) return;
     if (pressureMode !== "pen") return;
 
     const snapshotStrokes = () => {
-      const els = excalidrawAPI.current?.getSceneElements?.() || [];
+      const els = excalidrawAPIRef.current?.getSceneElements?.() || [];
       knownStrokeIdsRef.current = new Set(
         els
           .filter((el: any) => el && !el.isDeleted && el.type === "freedraw")
@@ -492,7 +494,8 @@ export const PenPressureRuntime: React.FC<PenPressureRuntimeProps> = ({
       ) {
         return;
       }
-      const toolType = excalidrawAPI.current?.getAppState?.()?.activeTool?.type;
+      const toolType =
+        excalidrawAPIRef.current?.getAppState?.()?.activeTool?.type;
       if (toolType !== "freedraw") return;
       snapshotStrokes();
       isDrawingRef.current = true;
@@ -512,7 +515,7 @@ export const PenPressureRuntime: React.FC<PenPressureRuntimeProps> = ({
       capturedPressuresRef.current = [];
 
       window.setTimeout(() => {
-        const api = excalidrawAPI.current;
+        const api = excalidrawAPIRef.current;
         if (!api) return;
         const all: any[] = api.getSceneElementsIncludingDeleted?.() || [];
         let changed = false;
@@ -573,7 +576,7 @@ export const PenPressureRuntime: React.FC<PenPressureRuntimeProps> = ({
   }, [
     canEdit,
     containerRef,
-    excalidrawAPI,
+    excalidrawAPIRef,
     isHistoryOpen,
     isReady,
     pressureMode,

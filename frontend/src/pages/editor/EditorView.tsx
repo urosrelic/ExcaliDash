@@ -492,7 +492,7 @@ export const EditorView: React.FC<EditorViewProps> = ({
         />
       ) : null}
       <MinimapOverlay
-        excalidrawAPI={excalidrawAPIRef}
+        excalidrawAPIRef={excalidrawAPIRef}
         canvasTheme={theme === "dark" ? "dark" : "light"}
         isReady={isReady}
         isHistoryOpen={isHistoryOpen}
@@ -502,7 +502,7 @@ export const EditorView: React.FC<EditorViewProps> = ({
       />
       <PenPressureRuntime
         containerRef={editorContainerRef}
-        excalidrawAPI={excalidrawAPIRef}
+        excalidrawAPIRef={excalidrawAPIRef}
         canEdit={canEdit}
         isReady={isReady}
         isHistoryOpen={isHistoryOpen}
@@ -513,7 +513,7 @@ export const EditorView: React.FC<EditorViewProps> = ({
       />
       <StickyNoteTool
         containerRef={editorContainerRef}
-        excalidrawAPI={excalidrawAPIRef}
+        excalidrawAPIRef={excalidrawAPIRef}
         canEdit={canEdit}
         isReady={isReady}
         isHistoryOpen={isHistoryOpen}

@@ -27,7 +27,7 @@ const useGridControls = ({
   const [snapEnabled, setSnapEnabled] = useState(false);
 
   const syncFromScene = useCallback(() => {
-    const appState = excalidrawAPIRef.current?.getAppState?.();
+    const appState = excalidrawAPIRef?.current?.getAppState?.();
     if (!appState) return;
     setGridEnabled(Boolean(appState.gridModeEnabled));
     if (typeof appState.gridSize === "number" && appState.gridSize > 0) {
@@ -46,7 +46,7 @@ const useGridControls = ({
 
   const applyAppState = useCallback(
     (patch: Record<string, any>) => {
-      const api = excalidrawAPIRef.current;
+      const api = excalidrawAPIRef?.current;
       if (!api || typeof api.updateScene !== "function") return;
       api.updateScene({
         appState: patch,
@@ -59,8 +59,8 @@ const useGridControls = ({
   const handleToggleGrid = useCallback(() => {
     const nextEnabled = !gridEnabled;
     const currentSize =
-      typeof excalidrawAPIRef.current?.getAppState?.()?.gridSize === "number" &&
-      excalidrawAPIRef.current.getAppState().gridSize > 0
+      typeof excalidrawAPIRef?.current?.getAppState?.()?.gridSize ===
+        "number" && excalidrawAPIRef.current.getAppState().gridSize > 0
         ? excalidrawAPIRef.current.getAppState().gridSize
         : gridSize || DEFAULT_GRID_SIZE;
     setGridEnabled(nextEnabled);

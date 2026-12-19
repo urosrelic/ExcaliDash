@@ -39,6 +39,9 @@ vi.mock("@excalidraw/excalidraw", () => {
         Help: () => null,
       },
     }),
+    CaptureUpdateAction: { IMMEDIATELY: "IMMEDIATELY", NEVER: "NEVER" },
+    FONT_FAMILY: { Excalifont: 5, Nunito: 6, Cascadia: 3, Lilita: 7 },
+    convertToExcalidrawElements: vi.fn((els) => els),
     exportToSvg: vi.fn(async () => ({ outerHTML: "<svg />" })),
     exportToCanvas: vi.fn(),
   };
@@ -537,28 +540,17 @@ describe("sharing placement and chrome", () => {
     expect(close).toHaveBeenCalledOnce();
   });
 
-  it("cancels pending auto-hide timers while sharing is open and resumes after close", async () => {
-    let visible = true;
-    function Chrome({ open }: { open: boolean }) {
-      const chrome = useEditorChrome({
-        drawingName: "Drawing",
-        autoHideEnabled: true,
-        isRenaming: false,
-        isShareOpen: open,
-      });
-      useLayoutEffect(() => {
-        visible = chrome.isHeaderVisible;
-      });
+  it("sets the document title to the drawing name and restores it on unmount", async () => {
+    function Chrome({ name }: { name: string }) {
+      useEditorChrome({ drawingName: name });
       return null;
     }
-    const renderer = await render(<Chrome open={false} />);
-    await advance(2000);
-    await act(async () => renderer.update(<Chrome open />));
-    await advance(5000);
-    expect(visible).toBe(true);
-    await act(async () => renderer.update(<Chrome open={false} />));
-    await advance(3000);
-    expect(visible).toBe(false);
+    const renderer = await render(<Chrome name="Drawing" />);
+    expect(document.title).toBe("Drawing - ExcaliDash");
+    await act(async () => renderer.update(<Chrome name="Renamed" />));
+    expect(document.title).toBe("Renamed - ExcaliDash");
+    await act(async () => renderer.unmount());
+    expect(document.title).toBe("ExcaliDash");
   });
 
   it("keeps the live canvas mounted and blocks drops from reaching live import handlers during history", async () => {
@@ -569,12 +561,12 @@ describe("sharing placement and chrome", () => {
         id="drawing"
         accessLevel="owner"
         canEdit
-        autoHideEnabled
         autosaveFailing={false}
         drawingName="Drawing"
         editorContainerRef={ref(null)}
+        excalidrawAPIRef={ref(null)}
         initialData={{ elements: liveElements }}
-        isHeaderVisible={false}
+        isReady={false}
         isHistoryOpen
         historyPreview={historicalSnapshot}
         historyButtonRef={ref(null)}
@@ -587,12 +579,15 @@ describe("sharing placement and chrome", () => {
         me={{ id: "me", name: "Me", color: "red" }}
         newName="Drawing"
         peers={[]}
+        followedUserId={null}
+        onToggleFollow={vi.fn()}
         theme="light"
         onBackClick={vi.fn()}
         onBackIntent={vi.fn()}
         onCanvasChange={vi.fn()}
         onCanvasDropCapture={drop}
         onExportClick={vi.fn()}
+        onExportPdfClick={vi.fn()}
         onLibraryChange={vi.fn()}
         onNavigateHome={vi.fn()}
         onNewNameChange={vi.fn()}
@@ -608,8 +603,14 @@ describe("sharing placement and chrome", () => {
         isShareOpen
         onCloseShare={vi.fn()}
         onHistoryOpen={vi.fn()}
-        onToggleAutoHide={vi.fn()}
         onToggleTheme={vi.fn()}
+        isMinimapOpen={false}
+        onToggleMinimap={vi.fn()}
+        onZoomToFitAll={vi.fn()}
+        pressureMode="auto"
+        pressureSensitivity={1}
+        penModeEnabled={false}
+        onChangePressureMode={vi.fn()}
       />,
     );
     const canvases = renderer.root.findAllByType(
@@ -624,7 +625,7 @@ describe("sharing placement and chrome", () => {
     expect(share.props.anchorRef).toBe(shareAnchor);
     expect(share.parent?.type).not.toBe("header");
     expect(renderer.root.findByType("header").props.className).toContain(
-      "translate-y-0",
+      "fixed",
     );
     const event = { preventDefault: vi.fn(), stopPropagation: vi.fn() };
     renderer.root

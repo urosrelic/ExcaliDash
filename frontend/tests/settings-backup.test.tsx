@@ -26,6 +26,9 @@ vi.mock("../src/pages/settings/SettingsMainGrid", () => ({
 vi.mock("../src/pages/settings/AdvancedSettings", () => ({
   AdvancedSettings: () => null,
 }));
+vi.mock("../src/pages/settings/GoogleDriveBackupCard", () => ({
+  GoogleDriveBackupCard: () => null,
+}));
 vi.mock("../src/pages/profile/ApiKeysCard", () => ({
   ApiKeysCard: () => null,
 }));
@@ -34,6 +37,17 @@ vi.mock("../src/context/ThemeContext", () => ({
 }));
 vi.mock("../src/context/AuthContext", () => ({
   useAuth: () => ({ authEnabled: true, user: null, authMode: "oidc" }),
+}));
+vi.mock("../src/context/BackupImportContext", () => ({
+  useBackupImport: () => ({
+    upload: null,
+    uploadError: null,
+    job: null,
+    isBusy: false,
+    startFileImport: vi.fn(async () => true),
+    startDriveRestore: vi.fn(async () => true),
+    dismiss: vi.fn(),
+  }),
 }));
 vi.mock("../src/context/PreferencesContext", () => ({
   usePreference: () => [false, vi.fn()],
@@ -128,10 +142,13 @@ describe("backup export dialogs", () => {
       exportDialog().props.onConfirm();
     });
     await act(async () => {});
-    expect(api.api.get).toHaveBeenLastCalledWith("/export/excalidash", {
-      responseType: "blob",
-      params: { recovery: "1" },
-    });
+    expect(api.api.get).toHaveBeenLastCalledWith(
+      "/export/excalidash",
+      expect.objectContaining({
+        responseType: "blob",
+        params: { recovery: "1" },
+      }),
+    );
     expect(link.click).toHaveBeenCalledOnce();
     expect(link.download).toMatch(/^excalidash-recovery-.*\.excalidash$/);
     expect(exportDialog().props.title).toBe("Recovery Copy Exported");

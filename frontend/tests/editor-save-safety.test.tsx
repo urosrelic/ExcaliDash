@@ -14,8 +14,17 @@ vi.mock("react-router-dom", () => ({
   useLocation: vi.fn(),
 }));
 vi.mock("@excalidraw/excalidraw", () => ({
+  CaptureUpdateAction: { IMMEDIATELY: "IMMEDIATELY", NEVER: "NEVER" },
+  Excalidraw: () => null,
+  FONT_FAMILY: { Excalifont: 5, Nunito: 6, Cascadia: 3, Lilita: 7 },
+  MainMenu: {},
+  convertToExcalidrawElements: vi.fn((els) => els),
   exportToSvg: vi.fn(),
   exportToCanvas: vi.fn(),
+  getVisibleSceneBounds: vi.fn(),
+  languages: [],
+  useI18n: () => ({ t: (k: string) => k }),
+  zoomToFitBounds: vi.fn(),
 }));
 vi.mock("../src/api", () => ({
   getDrawing: vi.fn(),
