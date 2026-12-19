@@ -37,6 +37,21 @@ sed -e "s/__BACKEND_URL__/${ESCAPED_BACKEND_URL}/g" \
     -e "s/__BACKEND_RESOLVE__/${BACKEND_RESOLVE}/g" \
     /etc/nginx/nginx.conf.template > /tmp/nginx.conf
 
+# Generate runtime config for browser (served from /tmp so rootfs stays read-only)
+escape_js_string() {
+    printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e ':a;N;$!ba;s/\n/\\n/g'
+}
+RUNTIME_SENTRY_DSN=$(escape_js_string "${VITE_SENTRY_DSN:-${SENTRY_DSN:-}}")
+RUNTIME_SENTRY_ENV=$(escape_js_string "${VITE_SENTRY_ENVIRONMENT:-${SENTRY_ENVIRONMENT:-}}")
+RUNTIME_SENTRY_RATE=$(escape_js_string "${VITE_SENTRY_TRACES_SAMPLE_RATE:-${SENTRY_TRACES_SAMPLE_RATE:-}}")
+cat > /tmp/runtime-config.js <<EOF
+window.__EXCALIDASH_RUNTIME_CONFIG__ = {
+  sentryDsn: "${RUNTIME_SENTRY_DSN}",
+  sentryEnvironment: "${RUNTIME_SENTRY_ENV}",
+  sentryTracesSampleRate: "${RUNTIME_SENTRY_RATE}"
+};
+EOF
+
 # Validate the generated nginx configuration before starting
 echo "Validating nginx configuration..."
 if ! nginx -t -c /tmp/nginx.conf; then

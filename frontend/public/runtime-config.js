@@ -1,0 +1,2 @@
+window.__EXCALIDASH_RUNTIME_CONFIG__ =
+  window.__EXCALIDASH_RUNTIME_CONFIG__ || {};

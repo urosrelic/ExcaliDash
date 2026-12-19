@@ -29,4 +29,28 @@ export const frontendEnv: readonly EnvVarSpec[] = [
     docsOnly: true,
     doc: "Optional self-hosted WOFF2 URL for the display font; when set, a matching @font-face is injected for VITE_EXCALIDASH_UI_FONT_FAMILY.",
   },
+  {
+    name: "VITE_SENTRY_DSN",
+    group: "Frontend (build-time)",
+    kind: "string",
+    docsOnly: true,
+    doc: "Sentry DSN for frontend error tracking and tracing. Leave unset to disable Sentry (can also be supplied at runtime in Docker).",
+    example: "https://examplePublicKey@o0.ingest.sentry.io/0",
+  },
+  {
+    name: "VITE_SENTRY_ENVIRONMENT",
+    group: "Frontend (build-time)",
+    kind: "string",
+    docsOnly: true,
+    doc: "Optional Sentry environment tag for frontend events.",
+    example: "production",
+  },
+  {
+    name: "VITE_SENTRY_TRACES_SAMPLE_RATE",
+    group: "Frontend (build-time)",
+    kind: "number",
+    default: "0.1",
+    docsOnly: true,
+    doc: "Frontend Sentry tracing sample rate between 0 and 1 (0 disables tracing).",
+  },
 ];

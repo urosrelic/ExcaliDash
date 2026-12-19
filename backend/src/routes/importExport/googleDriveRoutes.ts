@@ -8,6 +8,7 @@ import { pipeline } from "node:stream/promises";
 import type express from "express";
 import { z } from "zod";
 import { config } from "../../config";
+import { captureSentryException, withSentryMonitor } from "../../sentry";
 import type { RegisterImportExportDeps } from "./shared";
 import {
   type ExcalidashArchiveDeps,
@@ -965,25 +966,36 @@ export const startGoogleDriveBackupScheduler = (
     if (running || !getOAuthConfig().configured) return;
     running = true;
     try {
-      const records = await deps.prisma.googleDriveBackup.findMany({
-        where: {
-          schedule: { in: ["daily", "weekly"] },
-          needsReconnect: false,
+      await withSentryMonitor(
+        "google-drive-backup-scheduler",
+        async () => {
+          const records = await deps.prisma.googleDriveBackup.findMany({
+            where: {
+              schedule: { in: ["daily", "weekly"] },
+              needsReconnect: false,
+            },
+          });
+          const now = Date.now();
+          for (const record of records) {
+            if (activeJobs.has(record.userId)) continue;
+            const interval = record.schedule === "weekly" ? WEEK_MS : DAY_MS;
+            const last = record.lastBackupAt?.getTime() ?? 0;
+            if (now - last < interval) continue;
+            console.log(
+              `[GoogleDrive] Running scheduled ${record.schedule} backup for user ${record.userId}`,
+            );
+            await runBackupForUser(deps, record.userId);
+          }
         },
-      });
-      const now = Date.now();
-      for (const record of records) {
-        if (activeJobs.has(record.userId)) continue;
-        const interval = record.schedule === "weekly" ? WEEK_MS : DAY_MS;
-        const last = record.lastBackupAt?.getTime() ?? 0;
-        if (now - last < interval) continue;
-        console.log(
-          `[GoogleDrive] Running scheduled ${record.schedule} backup for user ${record.userId}`,
-        );
-        await runBackupForUser(deps, record.userId);
-      }
+        {
+          schedule: { type: "interval", value: 30, unit: "minute" },
+          checkinMargin: 5,
+          maxRuntime: 30,
+        },
+      );
     } catch (error) {
       console.error("[GoogleDrive] Scheduler tick failed:", error);
+      captureSentryException(error, { job: "google-drive-backup-scheduler" });
     } finally {
       running = false;
     }

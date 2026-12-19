@@ -1,0 +1,83 @@
+name: Sentry Release & Source Maps
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+concurrency:
+  group: sentry-release-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  SENTRY_ORG: ${{ vars.SENTRY_ORG || 'urosrelic' }}
+  SENTRY_BACKEND_PROJECT: ${{ vars.SENTRY_BACKEND_PROJECT || 'excalidash-server' }}
+  SENTRY_FRONTEND_PROJECT: ${{ vars.SENTRY_FRONTEND_PROJECT || 'excalidash-frontend' }}
+
+jobs:
+  release:
+    name: Create Sentry releases & upload source maps
+    runs-on: ubuntu-24.04
+    if: ${{ secrets.SENTRY_AUTH_TOKEN != '' }}
+    env:
+      SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6
+        with:
+          # Full history is needed so Sentry can associate commits with releases.
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .nvmrc
+
+      - name: Read app version
+        id: version
+        run: |
+          APP_VERSION=$(tr -d '[:space:]' < VERSION)
+          echo "app_version=${APP_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "backend_release=excalidash-backend@${APP_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "frontend_release=excalidash-frontend@${APP_VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Install backend & frontend dependencies
+        run: |
+          npm --prefix backend ci
+          npm --prefix frontend ci
+
+      - name: Build frontend & upload source maps via @sentry/vite-plugin
+        env:
+          SENTRY_PROJECT: ${{ vars.SENTRY_FRONTEND_PROJECT || 'excalidash-frontend' }}
+        run: npm --prefix frontend run build
+
+      - name: Build backend with source maps
+        run: npm --prefix backend run build
+
+      - name: Install Sentry CLI
+        run: curl -sL https://sentry.io/get-cli/ | sh
+
+      - name: Publish backend release, commits & source maps
+        env:
+          SENTRY_PROJECT: ${{ vars.SENTRY_BACKEND_PROJECT || 'excalidash-server' }}
+          RELEASE: ${{ steps.version.outputs.backend_release }}
+        run: |
+          sentry-cli releases new "$RELEASE" --project "$SENTRY_PROJECT"
+          sentry-cli releases set-commits "$RELEASE" --auto --ignore-missing
+          sentry-cli sourcemaps inject backend/dist
+          sentry-cli sourcemaps upload --release "$RELEASE" --project "$SENTRY_PROJECT" backend/dist
+          sentry-cli releases finalize "$RELEASE"
+
+      - name: Associate commits & finalize frontend release
+        env:
+          SENTRY_PROJECT: ${{ vars.SENTRY_FRONTEND_PROJECT || 'excalidash-frontend' }}
+          RELEASE: ${{ steps.version.outputs.frontend_release }}
+        run: |
+          sentry-cli releases new "$RELEASE" --project "$SENTRY_PROJECT"
+          sentry-cli releases set-commits "$RELEASE" --auto --ignore-missing
+          sentry-cli releases finalize "$RELEASE"

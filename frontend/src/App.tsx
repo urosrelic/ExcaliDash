@@ -17,6 +17,7 @@ import { ProtectedRoute } from "./components/ProtectedRoute";
 import { Loader2 } from "lucide-react";
 import { LocaleProvider } from "./context/LocaleProvider";
 import { preloadEditor, resetEditorModule } from "./editorRoute";
+import { Sentry, captureException } from "./utils/sentry";
 
 const Dashboard = lazy(() =>
   import("./pages/Dashboard").then((m) => ({ default: m.Dashboard })),
@@ -73,6 +74,7 @@ class EditorLoadBoundary extends Component<
 
   componentDidCatch(error: unknown) {
     console.error("Failed to load the editor", error);
+    captureException(error);
   }
 
   retry = () => {
@@ -134,88 +136,111 @@ const EditorRouteContent = () => {
   );
 };
 
+const AppErrorFallback = () => (
+  <div
+    className="min-h-screen bg-slate-50 dark:bg-neutral-950 flex flex-col items-center justify-center gap-4 px-6"
+    role="alert"
+  >
+    <h2 className="text-xl font-bold text-gray-900 dark:text-gray-100">
+      Something went wrong
+    </h2>
+    <p className="text-sm text-gray-600 dark:text-gray-400 text-center max-w-md">
+      An unexpected error occurred. Please reload the page to try again.
+    </p>
+    <button
+      type="button"
+      onClick={() => window.location.reload()}
+      className="ui-button-secondary px-4"
+    >
+      Reload
+    </button>
+  </div>
+);
+
 function App() {
   return (
-    <Router>
-      <AuthProvider>
-        <PreferencesProvider>
-          <LocaleProvider>
-            <ThemeProvider>
-              <UploadProvider>
-                <BackupImportProvider>
-                  <Suspense fallback={<PageLoader />}>
-                  <Routes>
-                    <Route path="/login" element={<Login />} />
-                    <Route path="/register" element={<Register />} />
-                    <Route
-                      path="/reset-password"
-                      element={<PasswordResetRequest />}
-                    />
-                    <Route
-                      path="/reset-password-confirm"
-                      element={<PasswordResetConfirm />}
-                    />
-                    <Route path="/auth-setup" element={<AuthSetupChoice />} />
-                    <Route
-                      path="/"
-                      element={
-                        <ProtectedRoute>
-                          <Dashboard />
-                        </ProtectedRoute>
-                      }
-                    />
-                    <Route
-                      path="/collections"
-                      element={
-                        <ProtectedRoute>
-                          <Dashboard />
-                        </ProtectedRoute>
-                      }
-                    />
-                    <Route
-                      path="/settings"
-                      element={
-                        <ProtectedRoute>
-                          <Settings />
-                        </ProtectedRoute>
-                      }
-                    />
-                    <Route
-                      path="/profile"
-                      element={
-                        <ProtectedRoute>
-                          <Profile />
-                        </ProtectedRoute>
-                      }
-                    />
-                    <Route
-                      path="/admin"
-                      element={
-                        <ProtectedRoute>
-                          <Admin />
-                        </ProtectedRoute>
-                      }
-                    />
-                    <Route
-                      path="/editor/:id"
-                      element={
-                        <ProtectedRoute>
-                          <EditorRoute />
-                        </ProtectedRoute>
-                      }
-                    />
-                    <Route path="/shared/:id" element={<EditorRoute />} />
-                    <Route path="*" element={<Navigate to="/" replace />} />
-                  </Routes>
-                  </Suspense>
-                  <BackupImportToast />
-                </BackupImportProvider>
-              </UploadProvider>
-            </ThemeProvider>
-          </LocaleProvider>
-        </PreferencesProvider>
-      </AuthProvider>
-    </Router>
+    <Sentry.ErrorBoundary fallback={<AppErrorFallback />}>
+      <Router>
+        <AuthProvider>
+          <PreferencesProvider>
+            <LocaleProvider>
+              <ThemeProvider>
+                <UploadProvider>
+                  <BackupImportProvider>
+                    <Suspense fallback={<PageLoader />}>
+                    <Routes>
+                      <Route path="/login" element={<Login />} />
+                      <Route path="/register" element={<Register />} />
+                      <Route
+                        path="/reset-password"
+                        element={<PasswordResetRequest />}
+                      />
+                      <Route
+                        path="/reset-password-confirm"
+                        element={<PasswordResetConfirm />}
+                      />
+                      <Route path="/auth-setup" element={<AuthSetupChoice />} />
+                      <Route
+                        path="/"
+                        element={
+                          <ProtectedRoute>
+                            <Dashboard />
+                          </ProtectedRoute>
+                        }
+                      />
+                      <Route
+                        path="/collections"
+                        element={
+                          <ProtectedRoute>
+                            <Dashboard />
+                          </ProtectedRoute>
+                        }
+                      />
+                      <Route
+                        path="/settings"
+                        element={
+                          <ProtectedRoute>
+                            <Settings />
+                          </ProtectedRoute>
+                        }
+                      />
+                      <Route
+                        path="/profile"
+                        element={
+                          <ProtectedRoute>
+                            <Profile />
+                          </ProtectedRoute>
+                        }
+                      />
+                      <Route
+                        path="/admin"
+                        element={
+                          <ProtectedRoute>
+                            <Admin />
+                          </ProtectedRoute>
+                        }
+                      />
+                      <Route
+                        path="/editor/:id"
+                        element={
+                          <ProtectedRoute>
+                            <EditorRoute />
+                          </ProtectedRoute>
+                        }
+                      />
+                      <Route path="/shared/:id" element={<EditorRoute />} />
+                      <Route path="*" element={<Navigate to="/" replace />} />
+                    </Routes>
+                    </Suspense>
+                    <BackupImportToast />
+                  </BackupImportProvider>
+                </UploadProvider>
+              </ThemeProvider>
+            </LocaleProvider>
+          </PreferencesProvider>
+        </AuthProvider>
+      </Router>
+    </Sentry.ErrorBoundary>
   );
 }
 

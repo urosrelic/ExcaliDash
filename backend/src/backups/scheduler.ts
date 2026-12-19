@@ -1,6 +1,7 @@
 import fs from "fs";
 import path from "path";
 import type { PrismaClient } from "../generated/client";
+import { captureSentryException, withSentryMonitor } from "../sentry";
 
 type BackupSchedulerOptions = {
   prisma: PrismaClient;
@@ -199,6 +200,12 @@ export const createSqliteBackup = async ({
   return target;
 };
 
+const toSentryCrontab = (raw: string): string => {
+  const parts = raw.trim().split(/\s+/);
+  // Sentry Crons uses standard 5-field crontabs (drop leading seconds if 6-field).
+  return parts.length === 6 ? parts.slice(1).join(" ") : parts.join(" ");
+};
+
 export const startScheduledBackups = (
   options: BackupSchedulerOptions,
 ): (() => void) | null => {
@@ -215,6 +222,7 @@ export const startScheduledBackups = (
     return null;
   }
 
+  const sentryCrontab = toSentryCrontab(options.schedule);
   let lastRunKey: string | null = null;
   let running = false;
   const tick = async () => {
@@ -225,9 +233,18 @@ export const startScheduledBackups = (
     lastRunKey = runKey;
     running = true;
     try {
-      await createSqliteBackup(options);
+      await withSentryMonitor(
+        "sqlite-scheduled-backup",
+        () => createSqliteBackup(options),
+        {
+          schedule: { type: "crontab", value: sentryCrontab },
+          checkinMargin: 5,
+          maxRuntime: 30,
+        },
+      );
     } catch (error) {
       console.error("[backup] Scheduled backup failed:", error);
+      captureSentryException(error, { job: "sqlite-scheduled-backup" });
     } finally {
       running = false;
     }

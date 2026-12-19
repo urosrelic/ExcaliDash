@@ -57,6 +57,12 @@ interface BackupConfig {
   retentionDays: number;
 }
 
+export interface SentryConfig {
+  dsn: string | null;
+  environment: string;
+  tracesSampleRate: number;
+}
+
 interface Config {
   port: number;
   listenHost: string;
@@ -100,6 +106,7 @@ interface Config {
   linkShare: LinkShareConfig;
   updateCheck: UpdateCheckConfig;
   mail: MailConfig;
+  sentry: SentryConfig;
 }
 
 export type AuthMode = "local" | "hybrid" | "oidc_enforced" | "disabled";
@@ -318,6 +325,24 @@ const resolveBackupConfig = (): BackupConfig => {
   };
 };
 
+const resolveSentryConfig = (nodeEnv: string): SentryConfig => {
+  const defaultTracesSampleRate = nodeEnv === "production" ? 0.1 : 1.0;
+  const tracesSampleRate = readNonNegativeNumber(
+    "SENTRY_TRACES_SAMPLE_RATE",
+    defaultTracesSampleRate,
+  );
+  if (tracesSampleRate > 1) {
+    throw new Error(
+      "Invalid value for environment variable SENTRY_TRACES_SAMPLE_RATE: must be between 0 and 1",
+    );
+  }
+  return {
+    dsn: readOptionalString("SENTRY_DSN"),
+    environment: readOptionalString("SENTRY_ENVIRONMENT") || nodeEnv,
+    tracesSampleRate,
+  };
+};
+
 const resolvedAuthMode = parseAuthMode(readRaw("AUTH_MODE"));
 const resolvedNodeEnv = readString("NODE_ENV", "development");
 validateS3Configuration();
@@ -387,6 +412,7 @@ export const config: Config = {
   linkShare: resolveLinkShareConfig(),
   updateCheck: resolveUpdateCheckConfig(),
   mail: resolveMailConfig(),
+  sentry: resolveSentryConfig(resolvedNodeEnv),
 };
 if (config.nodeEnv === "production") {
   validateProductionConfig(config);

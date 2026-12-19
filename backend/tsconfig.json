@@ -2,6 +2,7 @@
   "compilerOptions": {
     "rootDir": "./src",
     "outDir": "./dist",
+    "sourceMap": true,
 
     "module": "commonjs",
     "esModuleInterop": true,

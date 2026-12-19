@@ -1,3 +1,4 @@
+import "./instrument";
 import express from "express";
 import cors from "cors";
 import path from "path";
@@ -23,6 +24,10 @@ import {
   DrawingSanitizationError,
 } from "./security";
 import { config } from "./config";
+import {
+  setupSentryExpressErrorHandler,
+  flushSentry,
+} from "./sentry";
 import { authModeService, requireAuth, optionalAuth } from "./middleware/auth";
 import { errorHandler, asyncHandler } from "./middleware/errorHandler";
 import { createAuthRouter } from "./auth";
@@ -676,6 +681,7 @@ registerImportExportRoutes({
   MAX_IMPORT_DRAWING_BYTES,
   MAX_IMPORT_TOTAL_EXTRACTED_BYTES,
 });
+setupSentryExpressErrorHandler(app);
 app.use(errorHandler);
 export { app, httpServer };
 const isMain = typeof require !== "undefined" && require.main === module;
@@ -725,6 +731,7 @@ if (isMain) {
           .catch((err) => {
             console.error("[shutdown] prisma disconnect failed:", err);
           })
+          .then(() => flushSentry(2000))
           .finally(() => {
             clearTimeout(forceExit);
             process.exit(0);

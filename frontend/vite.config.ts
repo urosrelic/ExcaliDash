@@ -1,5 +1,6 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
+import { sentryVitePlugin } from "@sentry/vite-plugin";
 import fs from "fs";
 import path from "path";
 
@@ -24,8 +25,30 @@ export default defineConfig(({ command }) => {
     "process.env.NODE_ENV": JSON.stringify(nodeEnv),
   };
 
+  const sentryAuthToken = process.env.SENTRY_AUTH_TOKEN?.trim();
+  const sentryOrg = process.env.SENTRY_ORG?.trim() || "urosrelic";
+  const sentryProject =
+    process.env.SENTRY_PROJECT?.trim() || "excalidash-frontend";
+
   return {
-    plugins: [react()],
+    plugins: [
+      react(),
+      ...(command === "build" && sentryAuthToken
+        ? [
+            sentryVitePlugin({
+              org: sentryOrg,
+              project: sentryProject,
+              authToken: sentryAuthToken,
+              release: {
+                name: `excalidash-frontend@${appVersion}`,
+              },
+              sourcemaps: {
+                filesToDeleteAfterUpload: ["./dist/**/*.map"],
+              },
+            }),
+          ]
+        : []),
+    ],
     define: {
       ...processEnvDefines,
       "import.meta.env.VITE_APP_VERSION": JSON.stringify(appVersion),
@@ -39,6 +62,7 @@ export default defineConfig(({ command }) => {
     },
     build: {
       chunkSizeWarningLimit: 2000,
+      sourcemap: sentryAuthToken ? "hidden" : false,
     },
     server: {
       proxy: {
