@@ -16,6 +16,8 @@ import { PreferencesProvider } from "./context/PreferencesContext";
 import { ProtectedRoute } from "./components/ProtectedRoute";
 import { Loader2 } from "lucide-react";
 import { LocaleProvider } from "./context/LocaleProvider";
+import { translateCurrent } from "./i18n";
+import { useLocale } from "./context/useLocale";
 import { preloadEditor, resetEditorModule } from "./editorRoute";
 import { Sentry, captureException } from "./utils/sentry";
 
@@ -30,6 +32,11 @@ const Profile = lazy(() =>
 );
 const Admin = lazy(() =>
   import("./pages/Admin").then((m) => ({ default: m.Admin })),
+);
+const PresenterViewPage = lazy(() =>
+  import("./pages/editor/slides/PresenterViewPage").then((m) => ({
+    default: m.PresenterViewPage,
+  })),
 );
 const Login = lazy(() =>
   import("./pages/Login").then((m) => ({ default: m.Login })),
@@ -55,7 +62,7 @@ const AuthSetupChoice = lazy(() =>
 
 const PageLoader = () => (
   <div className="min-h-screen bg-slate-50 dark:bg-neutral-950 flex items-center justify-center">
-    <Loader2 className="w-8 h-8 text-indigo-600 animate-spin" />
+    <Loader2 className="w-8 h-8 animate-spin text-indigo-600 dark:text-indigo-400" />
   </div>
 );
 
@@ -90,15 +97,15 @@ class EditorLoadBoundary extends Component<
         className="min-h-screen bg-slate-50 dark:bg-neutral-950 flex flex-col items-center justify-center gap-4 px-6"
         role="alert"
       >
-        <h2 className="text-xl font-bold text-gray-900 dark:text-gray-100">
-          Unable to load the editor
+        <h2 className="ui-section-title">
+          {translateCurrent("editor.loadFailed")}
         </h2>
         <button
           type="button"
           onClick={this.retry}
           className="ui-button-secondary px-4"
         >
-          Retry
+          {translateCurrent("common.retry")}
         </button>
       </div>
     );
@@ -115,6 +122,7 @@ const EditorRoute = () => {
 };
 
 const EditorRouteContent = () => {
+  const { t } = useLocale();
   const { state } = useLocation();
   const drawingName =
     typeof state?.drawingName === "string" ? state.drawingName : null;
@@ -124,10 +132,14 @@ const EditorRouteContent = () => {
         <div
           className="min-h-screen bg-slate-50 dark:bg-neutral-950 flex flex-col items-center justify-center gap-3"
           role="status"
-          aria-label="Opening drawing"
+          aria-label={t("editor.opening")}
         >
-          <Loader2 className="w-8 h-8 text-indigo-600 animate-spin" />
-          {drawingName && <span className="text-sm">{drawingName}</span>}
+          <Loader2 className="w-8 h-8 animate-spin text-indigo-600 dark:text-indigo-400" />
+          {drawingName && (
+            <span className="text-sm font-medium text-slate-600 dark:text-neutral-400">
+              {drawingName}
+            </span>
+          )}
         </div>
       }
     >
@@ -232,6 +244,10 @@ function App() {
                           }
                         />
                         <Route path="/shared/:id" element={<EditorRoute />} />
+                        <Route
+                          path="/presenter-view"
+                          element={<PresenterViewPage />}
+                        />
                         <Route path="*" element={<Navigate to="/" replace />} />
                       </Routes>
                     </Suspense>

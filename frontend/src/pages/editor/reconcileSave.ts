@@ -1,18 +1,27 @@
 import type { MutableRefObject } from "react";
 import * as api from "../../api";
-import { reconcileElements } from "../../utils/sync";
+import { sortByOrderKey } from "../../utils/orderKeys";
+import {
+  captureElementRevisions,
+  reconcileElements,
+  type CommittedScene,
+} from "../../utils/sync";
+import { createSceneBase, type SceneBase } from "./sceneBase";
 import {
   filesNeedRehydration,
   rehydrateFilesFromUrls,
+  withoutStoredSvgs,
 } from "../../utils/rehydrateFiles";
 
 type ReconcileRefs = {
+  committedScene?: CommittedScene;
   currentDrawingVersion: MutableRefObject<number | null>;
   excalidrawAPI: MutableRefObject<any>;
   isSyncing: MutableRefObject<boolean>;
   latestElements: MutableRefObject<readonly any[]>;
   latestFiles: MutableRefObject<any>;
   lastSyncedFiles: MutableRefObject<Record<string, any>>;
+  sceneBase?: MutableRefObject<SceneBase | null>;
 };
 
 /**
@@ -46,12 +55,20 @@ export const reloadAndReconcile = async (
   const liveElements =
     editor?.getSceneElementsIncludingDeleted?.() ?? refs.latestElements.current;
   const remoteElements = Array.isArray(remote.elements) ? remote.elements : [];
-  const mergedElements = reconcileElements(
+  const liveAppState = editor?.getAppState?.();
+  const reconciled = reconcileElements(
     reconcileElements(localElements, liveElements),
     remoteElements,
-    editor?.getAppState?.(),
+    liveAppState,
     true,
   );
+  refs.committedScene?.commit(
+    remote.version,
+    captureElementRevisions(remoteElements),
+  );
+  const keptElements =
+    refs.committedScene?.withoutRemoved(reconciled, liveAppState) ?? reconciled;
+  const mergedElements = sortByOrderKey(keptElements) ?? keptElements;
   const mergedFiles = {
     ...remoteFiles,
     ...localFiles,
@@ -63,7 +80,12 @@ export const reloadAndReconcile = async (
       ? (remote.appState as Record<string, any>)
       : {};
   const syncedAppState: Record<string, any> = {};
-  for (const key of ["viewBackgroundColor", "gridSize", "gridModeEnabled"]) {
+  for (const key of [
+    "viewBackgroundColor",
+    "gridSize",
+    "gridStep",
+    "gridModeEnabled",
+  ]) {
     if (key in remoteAppState) {
       syncedAppState[key] = remoteAppState[key];
     }
@@ -73,11 +95,19 @@ export const reloadAndReconcile = async (
     ...syncedAppState,
   };
   refs.currentDrawingVersion.current = remote.version;
+  if (refs.sceneBase) {
+    refs.sceneBase.current = createSceneBase(
+      remote.version,
+      remoteElements,
+      remoteAppState,
+      storedRemoteFiles,
+    );
+  }
   if (editor) {
     refs.isSyncing.current = true;
     try {
       if (typeof editor.addFiles === "function") {
-        editor.addFiles(Object.values(mergedFiles));
+        editor.addFiles(Object.values(withoutStoredSvgs(mergedFiles)));
       }
       if (typeof editor.updateScene === "function") {
         editor.updateScene({

@@ -14,11 +14,12 @@ import {
   Loader2,
   Map as MapIcon,
   Moon,
+  Pencil,
   Share2,
   Sun,
 } from "lucide-react";
 import clsx from "clsx";
-import { Toaster } from "sonner";
+import { AppToaster } from "../../components/AppToaster";
 import { LanguageSelector } from "../../components/LanguageSelector";
 import { InlineEditInput } from "../../components/InlineEditInput";
 import { GridControlPopover } from "../../components/GridControlPopover";
@@ -26,7 +27,10 @@ import { ShareModal } from "../../components/ShareModal";
 import { UserAvatar as ProfileAvatar } from "../../components/UserAvatar";
 import type { UserIdentity } from "../../utils/identity";
 import { UIOptions, validateEmbeddableUrl } from "./shared";
+import { useLocale } from "../../context/useLocale";
 import type { Peer } from "./useEditorCollaboration";
+import { SlidesSidebar, SlidesTrigger } from "./slides/SlidesPanel";
+import { PresentMenuItem, SlidesPresenter } from "./slides/Presenter";
 
 type EditorViewProps = {
   id?: string;
@@ -61,6 +65,7 @@ type EditorViewProps = {
     files?: Record<string, any>,
   ) => void;
   onCanvasDropCapture: (event: React.DragEvent<HTMLDivElement>) => void;
+  generateIdForFile: (file: File) => string | Promise<string>;
   onExportClick: () => void;
   onExportPdfClick: () => void;
   onLibraryChange: (items: readonly any[]) => void;
@@ -71,6 +76,8 @@ type EditorViewProps = {
   onRenameStart: () => void;
   onRenameSubmit: () => void;
   onSetExcalidrawAPI: (api: any) => void;
+  /** Excalidraw API once the editor is ready, for the Slides panel. */
+  slidesAPI: any;
   onSetLangCode: (langCode: string) => void;
   gridStep: number;
   onSetGridStep: (gridStep: number) => void;
@@ -79,6 +86,9 @@ type EditorViewProps = {
   onCloseShare: () => void;
   onHistoryOpen: () => void;
   onToggleTheme: () => void;
+  hasBoardDefaultStyle: boolean;
+  onSetBoardDefaultStyle: () => void;
+  onClearBoardDefaultStyle: () => void;
   isMinimapOpen: boolean;
   onToggleMinimap: () => void;
   onZoomToFitAll: () => void;
@@ -141,8 +151,9 @@ const CollaboratorAvatar = ({
   followed?: boolean;
   onClick?: () => void;
 }) => {
+  const { t } = useLocale();
   const title = onClick
-    ? `${followed ? "Stop following" : "Follow"} ${label}`
+    ? t(followed ? "editor.stopFollowing" : "editor.follow", { name: label })
     : label;
   const avatar = (
     <ProfileAvatar
@@ -173,7 +184,7 @@ const CollaboratorAvatar = ({
       ) : (
         avatar
       )}
-      <div className="pointer-events-none absolute right-0 top-full z-50 mt-2 whitespace-nowrap rounded-lg bg-slate-900 px-2 py-1 text-xs text-white opacity-0 transition-opacity group-hover:opacity-100">
+      <div className="pointer-events-none absolute right-0 top-full z-50 mt-2 whitespace-nowrap rounded-lg border-2 border-slate-800 bg-slate-900 px-2 py-1 text-xs font-semibold text-white dark:border-neutral-600 dark:bg-neutral-800 opacity-0 transition-opacity group-hover:opacity-100">
         {title}
       </div>
     </div>
@@ -209,6 +220,7 @@ export const EditorView: React.FC<EditorViewProps> = ({
   onBackIntent,
   onCanvasChange,
   onCanvasDropCapture,
+  generateIdForFile,
   onExportClick,
   onExportPdfClick,
   onLibraryChange,
@@ -219,6 +231,7 @@ export const EditorView: React.FC<EditorViewProps> = ({
   onRenameStart,
   onRenameSubmit,
   onSetExcalidrawAPI,
+  slidesAPI,
   onSetLangCode,
   gridStep,
   onSetGridStep,
@@ -227,6 +240,9 @@ export const EditorView: React.FC<EditorViewProps> = ({
   onCloseShare,
   onHistoryOpen,
   onToggleTheme,
+  hasBoardDefaultStyle,
+  onSetBoardDefaultStyle,
+  onClearBoardDefaultStyle,
   isMinimapOpen,
   onToggleMinimap,
   onZoomToFitAll,
@@ -234,291 +250,350 @@ export const EditorView: React.FC<EditorViewProps> = ({
   pressureSensitivity,
   penModeEnabled,
   onChangePressureMode,
-}) => (
-  <div
-    className="h-screen flex flex-col bg-white dark:bg-neutral-950 overflow-hidden"
-    onKeyDownCapture={(event) => {
-      if (event.altKey && event.shiftKey && event.code === "KeyD") {
-        event.preventDefault();
-        event.stopPropagation();
-        onToggleTheme();
-      }
-    }}
-  >
-    <header className="h-16 bg-white dark:bg-neutral-900 border-b border-gray-200 dark:border-neutral-800 flex items-center px-4 justify-between z-10 fixed top-0 left-0 right-0">
-      <div className="flex items-center gap-4">
-        <button
-          onClick={onBackClick}
-          onPointerEnter={onBackIntent}
-          onFocus={onBackIntent}
-          disabled={isSavingOnLeave}
-          className={`flex items-center gap-2 p-2 hover:bg-gray-100 dark:hover:bg-neutral-800 rounded-full text-gray-600 dark:text-gray-300 disabled:opacity-50 disabled:cursor-wait transition-all duration-200 ${isSavingOnLeave ? "pr-4" : ""}`}
-        >
-          {isSavingOnLeave ? (
-            <>
-              <Loader2 size={20} className="animate-spin" />
-              <span className="text-sm font-medium">Saving changes...</span>
-            </>
-          ) : (
-            <ArrowLeft size={20} />
-          )}
-        </button>
-        {isRenaming ? (
-          <InlineEditInput
-            aria-label="Drawing name"
-            value={newName}
-            onChange={(e) => onNewNameChange(e.target.value)}
-            onCommit={onRenameSubmit}
-            onCancel={onRenameCancel}
-            className="font-medium text-gray-900 dark:text-white bg-transparent px-2 py-1 border-2 border-indigo-500 rounded-md outline-none min-w-[200px]"
-            style={{ width: `${Math.max(200, newName.length * 9 + 20)}px` }}
-          />
-        ) : (
-          <h1
-            className="font-medium text-gray-900 dark:text-white px-2 py-1 hover:bg-gray-100 dark:hover:bg-neutral-800 rounded cursor-text"
-            onDoubleClick={onRenameStart}
-          >
-            {drawingName}
-          </h1>
-        )}
-      </div>
-      <div className="flex items-center gap-3">
-        {canEdit && autosaveFailing ? (
-          <span
-            className="flex items-center gap-1.5 text-xs font-semibold px-2 py-1 rounded-full bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-200 border border-red-200 dark:border-red-800"
-            title="Your recent changes could not be saved. Check your connection and try again."
-            role="status"
-          >
-            <CloudOff size={14} />
-            Unsaved changes
-          </span>
-        ) : null}
-        {!canEdit ? (
-          <span className="text-xs font-semibold px-2 py-1 rounded-full bg-amber-100 text-amber-900 dark:bg-amber-900/30 dark:text-amber-200 border border-amber-200 dark:border-amber-800">
-            Read-only
-          </span>
-        ) : null}
-        {canEdit && id ? (
-          <button
-            ref={historyButtonRef}
-            onClick={onHistoryOpen}
-            className="ui-toolbar-button"
-            title="Version History"
-          >
-            <History size={20} />
-          </button>
-        ) : null}
-        {accessLevel === "owner" && id ? (
-          <div className="relative inline-flex">
-            <button
-              ref={shareButtonRef}
-              onClick={onShareOpen}
-              className="ui-toolbar-button"
-              title="Share"
-            >
-              <Share2 size={20} />
-            </button>
-          </div>
-        ) : null}
-        <div className="h-6 w-px bg-gray-300 dark:bg-gray-700" />
-        <GridControlPopover
-          excalidrawAPIRef={excalidrawAPIRef}
-          isReady={isReady}
-          gridStep={gridStep}
-          onSetGridStep={onSetGridStep}
-        />
-        <button
-          type="button"
-          onClick={onToggleMinimap}
-          aria-pressed={isMinimapOpen}
-          className={clsx(
-            "ui-toolbar-button",
-            isMinimapOpen &&
-              "bg-indigo-50 text-indigo-600 dark:bg-indigo-950/60 dark:text-indigo-300",
-          )}
-          title={
-            isMinimapOpen ? "Hide minimap (Shift+M)" : "Show minimap (Shift+M)"
-          }
-          aria-label={isMinimapOpen ? "Hide minimap" : "Show minimap"}
-        >
-          <MapIcon size={18} />
-        </button>
-        <button
-          type="button"
-          onClick={onToggleTheme}
-          className="ui-toolbar-button"
-          title={
-            theme === "dark"
-              ? "Switch to light mode (Shift+Alt+D)"
-              : "Switch to dark mode (Shift+Alt+D)"
-          }
-          aria-label={
-            theme === "dark" ? "Switch to light mode" : "Switch to dark mode"
-          }
-        >
-          {theme === "dark" ? <Sun size={18} /> : <Moon size={18} />}
-        </button>
-        <div className="h-6 w-px bg-gray-300 dark:bg-gray-700" />
-        <button
-          onClick={onExportClick}
-          className="ui-toolbar-button"
-          title="Export drawing (.excalidraw)"
-        >
-          <Download size={20} />
-        </button>
-        <button
-          onClick={onExportPdfClick}
-          className="ui-toolbar-button"
-          title="Export as PDF (each Frame becomes a page when 2+ Frames exist)"
-          aria-label="Export as PDF"
-        >
-          <PdfFileIcon size={20} />
-        </button>
-        <div className="h-6 w-px bg-gray-300 dark:bg-gray-700" />
-        <div className="flex items-center">
-          <CollaboratorAvatar user={me} label={`${me.name} (You)`} />
-          {peers.length > 0 ? (
-            <>
-              <div className="h-6 w-px bg-gray-300 dark:bg-gray-700 mx-2" />
-              <div className="flex items-center gap-2">
-                {peers.map((peer) => (
-                  <CollaboratorAvatar
-                    key={peer.id}
-                    user={peer}
-                    label={peer.name}
-                    inactive={!peer.isActive}
-                    followed={peer.id === followedUserId}
-                    onClick={() => onToggleFollow(peer)}
-                  />
-                ))}
-              </div>
-            </>
-          ) : null}
-        </div>
-      </div>
-    </header>
-    {accessLevel === "owner" && id ? (
-      <ShareModal
-        drawingId={id}
-        drawingName={drawingName}
-        isOpen={isShareOpen}
-        onClose={onCloseShare}
-        anchorRef={shareButtonRef}
-      />
-    ) : null}
+}) => {
+  const { t } = useLocale();
+  return (
     <div
-      ref={editorContainerRef}
-      className="relative w-full flex-1"
-      onDropCapture={(event) => {
-        if (isHistoryOpen) {
+      className="h-screen flex flex-col bg-white dark:bg-neutral-950 overflow-hidden"
+      onKeyDownCapture={(event) => {
+        if (event.altKey && event.shiftKey && event.code === "KeyD") {
           event.preventDefault();
           event.stopPropagation();
-          return;
+          onToggleTheme();
         }
-        onCanvasDropCapture(event);
-      }}
-      style={{
-        height: "calc(100vh - 4rem)",
-        marginTop: "4rem",
       }}
     >
-      {loadError ? (
-        <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-white dark:bg-neutral-950 px-6">
-          <div className="text-center">
-            <h2 className="text-xl font-bold text-gray-900 dark:text-gray-100">
-              Unable to open drawing
-            </h2>
-            <p className="mt-2 text-sm text-gray-600 dark:text-gray-400">
-              {loadError}
-            </p>
-          </div>
-          <button onClick={onNavigateHome} className="ui-button-secondary px-4">
-            Back to dashboard
+      <header className="fixed left-0 right-0 top-0 z-10 flex h-16 items-center justify-between gap-2 border-b-2 border-slate-800 bg-white px-2 sm:px-4 dark:border-neutral-600 dark:bg-neutral-900">
+        <div className="flex min-w-0 flex-1 items-center gap-1 sm:gap-2">
+          <button
+            onClick={onBackClick}
+            onPointerEnter={onBackIntent}
+            onFocus={onBackIntent}
+            disabled={isSavingOnLeave}
+            aria-label={t("editor.backToDashboard")}
+            className={clsx(
+              "ui-toolbar-button gap-2 disabled:cursor-wait",
+              isSavingOnLeave && "!w-auto px-3",
+            )}
+          >
+            {isSavingOnLeave ? (
+              <>
+                <Loader2 size={20} className="animate-spin" />
+                <span className="whitespace-nowrap text-sm font-semibold">
+                  {t("editor.savingChanges")}
+                </span>
+              </>
+            ) : (
+              <ArrowLeft size={20} />
+            )}
           </button>
+          {isRenaming ? (
+            <InlineEditInput
+              aria-label={t("drawing.name")}
+              value={newName}
+              onChange={(e) => onNewNameChange(e.target.value)}
+              onCommit={onRenameSubmit}
+              onCancel={onRenameCancel}
+              className="ui-input min-w-0 max-w-full px-2 text-base font-bold sm:min-w-[200px]"
+              style={{ width: `${Math.max(200, newName.length * 9 + 20)}px` }}
+            />
+          ) : (
+            <div className="flex min-w-0 items-center gap-1">
+              <h1
+                className="min-w-0 cursor-text truncate rounded-lg px-1 py-1 text-base font-bold text-slate-900 hover:bg-indigo-50 sm:px-2 dark:text-white dark:hover:bg-neutral-800"
+                title={drawingName}
+                onDoubleClick={onRenameStart}
+              >
+                {drawingName}
+              </h1>
+              {canEdit ? (
+                <button
+                  type="button"
+                  onClick={onRenameStart}
+                  aria-label={t("editor.renameDrawing")}
+                  title={t("editor.renameDrawing")}
+                  className="ui-ghost-button h-7 w-7 rounded-lg"
+                >
+                  <Pencil size={14} aria-hidden="true" />
+                </button>
+              ) : null}
+            </div>
+          )}
         </div>
-      ) : initialData ? (
-        <Excalidraw
-          key={id}
-          theme={theme === "dark" ? "dark" : "light"}
-          langCode={langCode}
-          initialData={initialData}
-          onChange={onCanvasChange}
-          onPointerUpdate={onPointerUpdate}
-          onLibraryChange={onLibraryChange}
-          excalidrawAPI={onSetExcalidrawAPI}
-          UIOptions={UIOptions}
-          validateEmbeddable={validateEmbeddableUrl}
-          viewModeEnabled={!canEdit || isHistoryOpen}
-        >
-          <MainMenu>
-            <MainMenu.Item onSelect={onToggleTheme} shortcut="Shift+Alt+D">
-              {theme === "dark" ? "Light mode" : "Dark mode"}
-            </MainMenu.Item>
-            <MainMenu.Item
-              icon={<MapIcon size={16} />}
-              onSelect={onToggleMinimap}
-              shortcut="⇧M"
+        <div className="flex shrink-0 items-center gap-0.5 sm:gap-2">
+          {canEdit && autosaveFailing ? (
+            <span
+              className="ui-tag ui-tag-danger"
+              title={t("editor.unsavedChangesHint")}
+              role="status"
             >
-              {isMinimapOpen ? "Hide minimap" : "Show minimap"}
-            </MainMenu.Item>
-            <MainMenu.DefaultItems.SaveAsImage />
-            <MainMenu.Item
-              icon={<FileText size={16} />}
-              onSelect={onExportPdfClick}
+              <CloudOff size={14} />
+              <span className="max-sm:sr-only">
+                {t("editor.unsavedChanges")}
+              </span>
+            </span>
+          ) : null}
+          {!canEdit && accessLevel !== "none" ? (
+            <span className="ui-tag ui-tag-warning">
+              {t("editor.readOnly")}
+            </span>
+          ) : null}
+          {canEdit && id ? (
+            <button
+              ref={historyButtonRef}
+              onClick={onHistoryOpen}
+              className="ui-toolbar-button"
+              title={t("editor.versionHistory")}
+              aria-label={t("editor.history.title")}
             >
-              Export as PDF
-            </MainMenu.Item>
-            <MainMenu.DefaultItems.ClearCanvas />
-            <MainMenu.DefaultItems.ChangeCanvasBackground />
-            <MainMenu.DefaultItems.Help />
-            <MainMenu.Separator />
-            <MainMenu.ItemCustom>
-              <LanguageSelector langCode={langCode} onChange={onSetLangCode} />
-            </MainMenu.ItemCustom>
-          </MainMenu>
-        </Excalidraw>
-      ) : (
-        <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 text-gray-500 dark:text-gray-400">
-          <span className="text-sm font-medium">
-            {isSceneLoading ? "Loading drawing..." : "Preparing canvas..."}
-          </span>
+              <History size={20} />
+            </button>
+          ) : null}
+          {accessLevel === "owner" && id ? (
+            <div className="relative inline-flex">
+              <button
+                ref={shareButtonRef}
+                onClick={onShareOpen}
+                className="ui-toolbar-button"
+                title={t("editor.share")}
+                aria-label={t("editor.share.title")}
+              >
+                <Share2 size={20} />
+              </button>
+            </div>
+          ) : null}
+          <div className="h-6 w-0.5 rounded-full bg-slate-200 max-sm:hidden dark:bg-neutral-700" />
+          <GridControlPopover
+            excalidrawAPIRef={excalidrawAPIRef}
+            isReady={isReady}
+            gridStep={gridStep}
+            onSetGridStep={onSetGridStep}
+          />
+          <button
+            type="button"
+            onClick={onToggleMinimap}
+            aria-pressed={isMinimapOpen}
+            className={clsx(
+              "ui-toolbar-button",
+              isMinimapOpen &&
+                "bg-indigo-50 text-indigo-600 dark:bg-indigo-950/60 dark:text-indigo-300",
+            )}
+            title={
+              isMinimapOpen
+                ? "Hide minimap (Shift+M)"
+                : "Show minimap (Shift+M)"
+            }
+            aria-label={isMinimapOpen ? "Hide minimap" : "Show minimap"}
+          >
+            <MapIcon size={18} />
+          </button>
+          <button
+            type="button"
+            onClick={onToggleTheme}
+            className="ui-toolbar-button"
+            title={`${t(theme === "dark" ? "editor.lightMode" : "editor.darkMode")} (Shift+Alt+D)`}
+            aria-label={t(
+              theme === "dark" ? "editor.lightMode" : "editor.darkMode",
+            )}
+          >
+            {theme === "dark" ? <Sun size={18} /> : <Moon size={18} />}
+          </button>
+          <div className="h-6 w-0.5 rounded-full bg-slate-200 max-sm:hidden dark:bg-neutral-700" />
+          <button
+            onClick={onExportClick}
+            className="ui-toolbar-button"
+            title={t("editor.exportDrawing")}
+            aria-label={t("editor.exportDrawing")}
+          >
+            <Download size={20} />
+          </button>
+          <button
+            onClick={onExportPdfClick}
+            className="ui-toolbar-button"
+            title="Export as PDF (each Frame becomes a page when 2+ Frames exist)"
+            aria-label="Export as PDF"
+          >
+            <PdfFileIcon size={20} />
+          </button>
+          <div className="h-6 w-0.5 rounded-full bg-slate-200 max-sm:hidden dark:bg-neutral-700" />
+          <div className="flex items-center">
+            <CollaboratorAvatar
+              user={me}
+              label={t("editor.you", { name: me.name })}
+            />
+            {peers.length > 0 ? (
+              <>
+                <div className="mx-2 h-6 w-0.5 rounded-full bg-slate-200 max-sm:mx-0.5 max-sm:bg-transparent dark:bg-neutral-700 max-sm:dark:bg-transparent" />
+                <div className="no-scrollbar flex items-center gap-2 max-sm:max-w-10 max-sm:overflow-x-auto">
+                  {peers.map((peer) => (
+                    <CollaboratorAvatar
+                      key={peer.id}
+                      user={peer}
+                      label={peer.name}
+                      inactive={!peer.isActive}
+                      followed={peer.id === followedUserId}
+                      onClick={() => onToggleFollow(peer)}
+                    />
+                  ))}
+                </div>
+              </>
+            ) : null}
+          </div>
         </div>
-      )}
-      {historyPreview ? (
-        <HistoryPreviewCanvas
-          snapshot={historyPreview}
-          theme={theme}
-          langCode={langCode}
+      </header>
+      {accessLevel === "owner" && id ? (
+        <ShareModal
+          drawingId={id}
+          drawingName={drawingName}
+          isOpen={isShareOpen}
+          onClose={onCloseShare}
+          anchorRef={shareButtonRef}
         />
       ) : null}
-      <MinimapOverlay
-        excalidrawAPIRef={excalidrawAPIRef}
-        canvasTheme={theme === "dark" ? "dark" : "light"}
-        isReady={isReady}
-        isHistoryOpen={isHistoryOpen}
-        isMinimapOpen={isMinimapOpen}
-        onCloseMinimap={onToggleMinimap}
-        onZoomToFitAll={onZoomToFitAll}
-      />
-      <PenPressureRuntime
-        containerRef={editorContainerRef}
-        excalidrawAPIRef={excalidrawAPIRef}
-        canEdit={canEdit}
-        isReady={isReady}
-        isHistoryOpen={isHistoryOpen}
-        pressureMode={pressureMode}
-        sensitivity={pressureSensitivity}
-        penModeEnabled={penModeEnabled}
-        onChangeMode={onChangePressureMode}
-      />
-      <StickyNoteTool
-        containerRef={editorContainerRef}
-        excalidrawAPIRef={excalidrawAPIRef}
-        canEdit={canEdit}
-        isReady={isReady}
-        isHistoryOpen={isHistoryOpen}
-      />
-      <Toaster position="bottom-center" />
+      <div
+        ref={editorContainerRef}
+        className="relative w-full flex-1"
+        onDropCapture={(event) => {
+          if (isHistoryOpen) {
+            event.preventDefault();
+            event.stopPropagation();
+            return;
+          }
+          onCanvasDropCapture(event);
+        }}
+        style={{
+          height: "calc(100vh - 4rem)",
+          marginTop: "4rem",
+        }}
+      >
+        {loadError ? (
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-white dark:bg-neutral-950 px-6">
+            <div className="text-center">
+              <h2 className="ui-section-title">{t("editor.unableToOpen")}</h2>
+              <p className="mt-2 text-sm font-medium text-slate-600 dark:text-neutral-400">
+                {loadError}
+              </p>
+            </div>
+            <button
+              onClick={onNavigateHome}
+              className="ui-button-secondary px-4"
+            >
+              {t("editor.backToDashboard")}
+            </button>
+          </div>
+        ) : initialData ? (
+          <Excalidraw
+            key={id}
+            theme={theme === "dark" ? "dark" : "light"}
+            langCode={langCode}
+            initialData={initialData}
+            onChange={onCanvasChange}
+            onPointerUpdate={onPointerUpdate}
+            generateIdForFile={generateIdForFile}
+            onLibraryChange={onLibraryChange}
+            excalidrawAPI={onSetExcalidrawAPI}
+            UIOptions={UIOptions}
+            validateEmbeddable={validateEmbeddableUrl}
+            viewModeEnabled={!canEdit || isHistoryOpen}
+            renderTopRightUI={() => <SlidesTrigger />}
+          >
+            <SlidesSidebar
+              api={slidesAPI}
+              canEdit={canEdit && !isHistoryOpen}
+              drawingName={drawingName}
+            />
+            <SlidesPresenter api={slidesAPI} />
+            <MainMenu>
+              <MainMenu.Item onSelect={onToggleTheme} shortcut="Shift+Alt+D">
+                {theme === "dark"
+                  ? t("editor.lightMode")
+                  : t("editor.darkMode")}
+              </MainMenu.Item>
+              <MainMenu.Item
+                icon={<MapIcon size={16} />}
+                onSelect={onToggleMinimap}
+                shortcut="⇧M"
+              >
+                {isMinimapOpen ? "Hide minimap" : "Show minimap"}
+              </MainMenu.Item>
+              <PresentMenuItem />
+              <MainMenu.DefaultItems.SaveAsImage />
+              <MainMenu.Item
+                icon={<FileText size={16} />}
+                onSelect={onExportPdfClick}
+              >
+                Export as PDF
+              </MainMenu.Item>
+              <MainMenu.DefaultItems.ClearCanvas />
+              <MainMenu.DefaultItems.ChangeCanvasBackground />
+              <MainMenu.DefaultItems.Help />
+              {canEdit && id && !isHistoryOpen ? (
+                <>
+                  <MainMenu.Separator />
+                  <MainMenu.Item onSelect={onSetBoardDefaultStyle}>
+                    {t("editor.boardDefault.set")}
+                  </MainMenu.Item>
+                  {hasBoardDefaultStyle ? (
+                    <MainMenu.Item onSelect={onClearBoardDefaultStyle}>
+                      {t("editor.boardDefault.clear")}
+                    </MainMenu.Item>
+                  ) : null}
+                </>
+              ) : null}
+              <MainMenu.Separator />
+              <MainMenu.ItemCustom>
+                <LanguageSelector
+                  langCode={langCode}
+                  onChange={onSetLangCode}
+                />
+              </MainMenu.ItemCustom>
+            </MainMenu>
+          </Excalidraw>
+        ) : (
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 text-slate-500 dark:text-neutral-400">
+            <span className="text-sm font-medium">
+              {isSceneLoading
+                ? t("editor.loadingDrawing")
+                : t("editor.preparingCanvas")}
+            </span>
+          </div>
+        )}
+        {historyPreview ? (
+          <HistoryPreviewCanvas
+            snapshot={historyPreview}
+            theme={theme}
+            langCode={langCode}
+          />
+        ) : null}
+        <MinimapOverlay
+          excalidrawAPIRef={excalidrawAPIRef}
+          canvasTheme={theme === "dark" ? "dark" : "light"}
+          isReady={isReady}
+          isHistoryOpen={isHistoryOpen}
+          isMinimapOpen={isMinimapOpen}
+          onCloseMinimap={onToggleMinimap}
+          onZoomToFitAll={onZoomToFitAll}
+        />
+        <PenPressureRuntime
+          containerRef={editorContainerRef}
+          excalidrawAPIRef={excalidrawAPIRef}
+          canEdit={canEdit}
+          isReady={isReady}
+          isHistoryOpen={isHistoryOpen}
+          pressureMode={pressureMode}
+          sensitivity={pressureSensitivity}
+          penModeEnabled={penModeEnabled}
+          onChangeMode={onChangePressureMode}
+        />
+        <StickyNoteTool
+          containerRef={editorContainerRef}
+          excalidrawAPIRef={excalidrawAPIRef}
+          canEdit={canEdit}
+          isReady={isReady}
+          isHistoryOpen={isHistoryOpen}
+        />
+        <AppToaster />
+      </div>
     </div>
-  </div>
-);
+  );
+};

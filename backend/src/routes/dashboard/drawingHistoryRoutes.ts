@@ -6,7 +6,13 @@ import {
 } from "../../authz/sharing";
 import { config } from "../../config";
 import { decodeSnapshotField } from "../../snapshots/snapshotCodec";
-import { applySceneUpdateTx, isVersionConflict } from "./sceneUpdate";
+import { broadcastCommittedScene } from "./sceneBroadcast";
+import {
+  applySceneUpdateTx,
+  buildRestoredElements,
+  carryBoardDefaultElementStyle,
+  isVersionConflict,
+} from "./sceneUpdate";
 import type { DrawingRouteContext } from "./drawingRouteContext";
 
 export const registerDrawingHistoryRoutes = (
@@ -18,10 +24,13 @@ export const registerDrawingHistoryRoutes = (
     optionalAuth,
     asyncHandler,
     parseJsonField,
-    invalidateDrawingsCache,
     getRequestPrincipal,
     respondWithAuthErrorIfPresent,
   } = context;
+  const parseStoredElements = (raw: string) => {
+    const elements: unknown = parseJsonField<unknown>(raw, []);
+    return Array.isArray(elements) ? elements : [];
+  };
   // ============================================================
   // Drawing Version History
   // ============================================================
@@ -138,17 +147,19 @@ export const registerDrawingHistoryRoutes = (
 
       // Decode before creating the reversible backup. A corrupt compressed
       // snapshot must not mutate history and then fail during the restore.
-      const restoredElements = decodeSnapshotField(snapshot.elements);
+      const snapshotElements = decodeSnapshotField(snapshot.elements);
       const restoredAppState = decodeSnapshotField(snapshot.appState);
-      const restoredFiles = decodeSnapshotField(snapshot.files);
+      const snapshotFiles = decodeSnapshotField(snapshot.files);
 
       // Plain snapshots can also be corrupt. The read path's JSON fallback
       // must never turn invalid history into a successful empty-scene restore.
+      let restoredElements: Parameters<typeof buildRestoredElements>[0];
+      let restoredFiles: Record<string, unknown>;
       try {
-        const elements: unknown = JSON.parse(restoredElements);
+        const elements: unknown = JSON.parse(snapshotElements);
         const appState: unknown = JSON.parse(restoredAppState);
-        const files: unknown = JSON.parse(restoredFiles);
-        const isRecord = (value: unknown) =>
+        const files: unknown = JSON.parse(snapshotFiles);
+        const isRecord = (value: unknown): value is Record<string, unknown> =>
           value !== null && typeof value === "object" && !Array.isArray(value);
         if (
           !Array.isArray(elements) ||
@@ -157,6 +168,8 @@ export const registerDrawingHistoryRoutes = (
         ) {
           throw new Error("Invalid snapshot structure");
         }
+        restoredElements = elements;
+        restoredFiles = files;
       } catch {
         return res.status(400).json({
           error: "Invalid drawing history snapshot",
@@ -167,23 +180,31 @@ export const registerDrawingHistoryRoutes = (
 
       // Share the save path's transaction and version guard: the backup and
       // restore must succeed together, without overwriting a concurrent save.
-      let updated;
+      let result;
       try {
-        const result = await applySceneUpdateTx({
+        result = await applySceneUpdateTx({
           prisma,
           drawingId: id,
           parseJsonField,
           versionGuard: drawing.version,
-          mutate: () => ({
+          mutate: (current) => ({
             data: {
-              elements: restoredElements,
-              appState: restoredAppState,
-              files: restoredFiles,
+              elements: JSON.stringify(
+                buildRestoredElements(
+                  restoredElements,
+                  parseStoredElements(current.elements),
+                ),
+              ),
+              appState: carryBoardDefaultElementStyle(
+                current.appState,
+                restoredAppState,
+                { keepCurrent: true },
+              ),
               preview: null,
             },
+            incomingFiles: restoredFiles,
           }),
         });
-        updated = result.drawing;
       } catch (error) {
         if (isVersionConflict(error)) {
           return res.status(409).json({
@@ -194,7 +215,8 @@ export const registerDrawingHistoryRoutes = (
         throw error;
       }
 
-      invalidateDrawingsCache();
+      await broadcastCommittedScene(context, req, principal, result);
+      const updated = result.drawing;
 
       return res.json({
         ...updated,

@@ -61,6 +61,7 @@ export const MinimapOverlay: React.FC<MinimapOverlayProps> = ({
   const [isMinimapExpanded, setIsMinimapExpanded] = useState(false);
   const minimapW = isMinimapExpanded ? EXPANDED_MINIMAP.w : COMPACT_MINIMAP.w;
   const minimapH = isMinimapExpanded ? EXPANDED_MINIMAP.h : COMPACT_MINIMAP.h;
+  const rootRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const mapTransformRef = useRef<{
     minX: number;
@@ -282,12 +283,29 @@ export const MinimapOverlay: React.FC<MinimapOverlayProps> = ({
     ctx.restore();
   }, [canvasTheme, excalidrawAPIRef, isMinimapExpanded, minimapH, minimapW]);
 
+  // Keep clear of the Slides and Library sidebars, which open on the same side.
+  const avoidSidebar = useCallback(() => {
+    const root = rootRef.current;
+    const container = root?.parentElement;
+    if (!root || !container) return;
+    const covered =
+      container.querySelector(".excalidraw .sidebar")?.getBoundingClientRect()
+        .width ?? 0;
+    const fits = container.clientWidth - covered >= root.offsetWidth + 24;
+    root.style.right = covered && fits ? `${covered + 12}px` : "";
+    root.style.visibility = fits ? "" : "hidden";
+  }, []);
+
   useEffect(() => {
     if (!isReady || !isMinimapOpen || isHistoryOpen) return;
-    drawMinimap();
-    const timer = window.setInterval(drawMinimap, 220);
+    const update = () => {
+      avoidSidebar();
+      drawMinimap();
+    };
+    update();
+    const timer = window.setInterval(update, 220);
     return () => window.clearInterval(timer);
-  }, [drawMinimap, isHistoryOpen, isMinimapOpen, isReady]);
+  }, [avoidSidebar, drawMinimap, isHistoryOpen, isMinimapOpen, isReady]);
 
   const panToMinimapClientPos = useCallback(
     (clientX: number, clientY: number) => {
@@ -322,6 +340,7 @@ export const MinimapOverlay: React.FC<MinimapOverlayProps> = ({
 
   return (
     <div
+      ref={rootRef}
       className="pointer-events-auto absolute bottom-14 right-3 z-20 overflow-hidden rounded-xl border border-slate-300 bg-white shadow-xl transition-all dark:border-neutral-700 dark:bg-neutral-900"
       onPointerDown={(e) => e.stopPropagation()}
     >

@@ -1,6 +1,7 @@
 import express, { Request, Response } from "express";
 import { PrismaClient } from "../generated/client";
 import { generators } from "openid-client";
+import { clearOidcIdTokenCookie, readOidcIdToken } from "./cookies";
 import { createOidcClientFactory } from "./oidcClient";
 import { registerOidcCallbackRoute } from "./oidcCallbackRoute";
 import {
@@ -16,6 +17,8 @@ import {
 export type RegisterOidcRoutesDeps = {
   router: express.Router;
   prisma: PrismaClient;
+  requireCsrf: (req: Request, res: Response) => boolean;
+  endSession: (req: Request, res: Response) => Promise<{ oidc: boolean }>;
   ensureAuthEnabled: (res: Response) => Promise<boolean>;
   ensureSystemConfig: () => Promise<{
     id: string;
@@ -52,6 +55,7 @@ export type RegisterOidcRoutesDeps = {
       clientId: string | null;
       clientSecret: string | null;
       redirectUri: string | null;
+      postLogoutRedirectUri: string | null;
       idTokenSignedResponseAlg: string | null;
       tokenEndpointAuthMethod:
         "none" | "client_secret_basic" | "client_secret_post" | null;
@@ -140,6 +144,37 @@ export const registerOidcRoutes = (deps: RegisterOidcRoutesDeps) => {
       return redirectToLoginWithError(req, res, "callback_failed");
     }
   });
+  const logout = async (req: Request, res: Response) => {
+    try {
+      if (!(await ensureAuthEnabled(res))) return;
+      if (req.method === "POST" && !deps.requireCsrf(req, res)) return;
+      if (req.headers["sec-fetch-site"] === "cross-site") {
+        return res.redirect(303, "/login");
+      }
+      const idToken = readOidcIdToken(req);
+      clearOidcIdTokenCookie(req, res);
+      await deps.endSession(req, res);
+      const client = await getOidcClient();
+      if (!client.issuer.metadata.end_session_endpoint) {
+        return res.redirect(303, "/login");
+      }
+      return res.redirect(
+        303,
+        client.endSessionUrl({
+          ...(idToken && idToken.length <= 2048
+            ? { id_token_hint: idToken }
+            : { client_id: config.oidc.clientId }),
+          post_logout_redirect_uri:
+            config.oidc.postLogoutRedirectUri ?? undefined,
+        }),
+      );
+    } catch (error) {
+      console.error("OIDC logout error:", error);
+      return res.redirect(303, "/login");
+    }
+  };
+  router.get("/oidc/logout", logout);
+  router.post("/oidc/logout", logout);
   registerOidcCallbackRoute({
     ...deps,
     clearOidcFlowCookie,

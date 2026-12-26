@@ -1,6 +1,6 @@
+import { randomUUID } from "node:crypto";
 import { promises as fsPromises } from "node:fs";
 import path from "node:path";
-import { v4 as uuidv4 } from "uuid";
 import { z } from "zod";
 import {
   RegisterImportExportDeps,
@@ -129,7 +129,6 @@ export const registerStreamingImportRoutes = (
     sanitizeText,
     validateImportedDrawing,
     ensureTrashCollection,
-    invalidateDrawingsCache,
     removeFileIfExists,
     MAX_IMPORT_ARCHIVE_ENTRIES,
     MAX_IMPORT_COLLECTIONS,
@@ -234,7 +233,7 @@ export const registerStreamingImportRoutes = (
             collectionIdMap.set(c.id, c.id);
             job.collectionsUpdated += 1;
           } else {
-            const newId = uuidv4();
+            const newId = randomUUID();
             await tx.collection.create({
               data: { id: newId, name: safeName, userId: job.userId },
             });
@@ -262,7 +261,7 @@ export const registerStreamingImportRoutes = (
           select: { id: true, userId: true },
         });
         const isUpdate = existingDrawing?.userId === job.userId;
-        const finalId = !existingDrawing || isUpdate ? d.id : uuidv4();
+        const finalId = !existingDrawing || isUpdate ? d.id : randomUUID();
 
         const bundledFiles = new Map<
           string,
@@ -421,7 +420,7 @@ export const registerStreamingImportRoutes = (
             ]);
             await prisma.drawingSnapshot.create({
               data: {
-                id: existingSnap ? uuidv4() : snap.id,
+                id: existingSnap ? randomUUID() : snap.id,
                 drawingId: finalId,
                 version: snap.version,
                 createdAt: new Date(snap.createdAt),
@@ -449,7 +448,6 @@ export const registerStreamingImportRoutes = (
         job.drawingsDone += 1;
       }
 
-      invalidateDrawingsCache();
       job.status = "completed";
       job.currentDrawing = null;
       job.finishedAt = new Date().toISOString();
@@ -507,7 +505,7 @@ export const registerStreamingImportRoutes = (
         req.body?.includeHistory ?? req.query.includeHistory,
       );
       const job: StreamingImportJob = {
-        id: uuidv4(),
+        id: randomUUID(),
         userId: req.user.id,
         fileName: req.file.originalname || "backup.excalidash",
         includeHistory,
@@ -608,7 +606,7 @@ export const registerStreamingImportRoutes = (
         return null;
       }
       const job: StreamingImportJob = {
-        id: uuidv4(),
+        id: randomUUID(),
         userId: options.userId,
         fileName: options.fileName,
         includeHistory: options.includeHistory,

@@ -20,6 +20,7 @@ import {
   startOidcSignOut,
 } from "../api";
 import { toast } from "sonner";
+import { translateCurrent, type TranslationKey } from "../i18n";
 import {
   clearOidcAutoLoginSuppression,
   suppressOidcAutoLogin,
@@ -30,6 +31,11 @@ import { clearDrawingPrefetchCache } from "../utils/drawingPrefetch";
 import { clearPreviewThumbnailCache } from "../utils/previewThumbnails";
 import { IMPERSONATION_KEY, USER_KEY } from "../utils/impersonation";
 import { bumpAuthSessionGeneration } from "../utils/authSession";
+import {
+  clearSceneCache,
+  retainSceneCacheFor,
+  sceneCacheUserId,
+} from "../utils/sceneCache";
 
 export interface User {
   id: string;
@@ -47,7 +53,7 @@ interface AuthContextType {
   loading: boolean;
   authEnabled: boolean | null;
   registrationEnabled: boolean;
-  authStatusError: string | null;
+  authStatusError: TranslationKey | null;
   authMode: "local" | "hybrid" | "oidc_enforced";
   oidcEnabled: boolean;
   oidcEnforced: boolean;
@@ -89,12 +95,15 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({
 }) => {
   const [user, setUser] = useState<User | null>(null);
   const currentUser = useRef<User | null>(null);
+  const identityResolved = useRef(false);
   const authRequestVersion = useRef(0);
   const [sessionGeneration, setSessionGeneration] = useState(0);
   const [loading, setLoading] = useState(true);
   const [authEnabled, setAuthEnabled] = useState<boolean | null>(null);
   const [registrationEnabled, setRegistrationEnabled] = useState(false);
-  const [authStatusError, setAuthStatusError] = useState<string | null>(null);
+  const [authStatusError, setAuthStatusError] = useState<TranslationKey | null>(
+    null,
+  );
   const [authMode, setAuthMode] = useState<
     "local" | "hybrid" | "oidc_enforced"
   >("local");
@@ -119,9 +128,14 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({
 
   const applyUser = useCallback(
     (next: User | null, newSession = false) => {
-      if (newSession || identityOf(currentUser.current) !== identityOf(next)) {
+      const changed =
+        newSession || identityOf(currentUser.current) !== identityOf(next);
+      if (changed && (newSession || identityResolved.current)) {
         resetSessionCaches();
       }
+      const cacheUserId = sceneCacheUserId(next, null);
+      if (changed && cacheUserId) void retainSceneCacheFor(cacheUserId);
+      identityResolved.current = true;
       currentUser.current = next;
       setUser(next);
     },
@@ -132,6 +146,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({
     (next: User | null) => {
       authRequestVersion.current++;
       applyUser(next, true);
+      if (!next) void clearSceneCache();
       setLoading(false);
       if (next) {
         localStorage.setItem(USER_KEY, JSON.stringify(next));
@@ -152,7 +167,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({
     const isCurrent = () => request === authRequestVersion.current;
     setLoading(true);
     let statusUser: User | null | undefined;
-    const applyLoadedUser = (loaded: User) => {
+    const applyLoadedUser = ({ impersonatorId: _claimed, ...loaded }: User) => {
       const impersonatorId =
         statusUser?.id === loaded.id ? statusUser.impersonatorId : undefined;
       applyUser({ ...loaded, impersonatorId });
@@ -206,6 +221,11 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({
           applyUser(null);
           return;
         }
+        if (statusUser?.id && statusUser.email && statusUser.name) {
+          clearOidcAutoLoginSuppression();
+          applyLoadedUser(statusUser);
+          return;
+        }
       } catch {
         if (!isCurrent()) return;
         const cachedAuthEnabled = localStorage.getItem(AUTH_ENABLED_CACHE_KEY);
@@ -224,9 +244,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({
           applyUser(null);
           return;
         }
-        setAuthStatusError(
-          "Unable to reach the backend API. Check BACKEND_URL, FRONTEND_URL, and your reverse proxy configuration.",
-        );
+        setAuthStatusError("auth.errors.backendUnreachable");
         setAuthEnabled(null);
         setRegistrationEnabled(false);
         setAuthMode("local");
@@ -271,9 +289,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({
     } catch (error) {
       if (!isCurrent()) return;
       console.error("Failed to load user:", error);
-      setAuthStatusError(
-        "Unable to initialize authentication state. Check backend/API connectivity and refresh.",
-      );
+      setAuthStatusError("auth.errors.initFailed");
       localStorage.removeItem(USER_KEY);
       applyUser(null);
     } finally {
@@ -307,7 +323,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({
     async (email: string, password: string) => {
       try {
         if (authEnabled === false) {
-          throw new Error("Authentication is disabled");
+          throw new Error(translateCurrent("auth.errors.disabled"));
         }
         const response = await authLogin(email, password);
 
@@ -324,10 +340,12 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({
             "message" in error.response.data &&
             typeof error.response.data.message === "string"
               ? error.response.data.message
-              : "Login failed";
+              : translateCurrent("auth.errors.loginFailed");
           throw new Error(message);
         }
-        throw error instanceof Error ? error : new Error("Login failed");
+        throw error instanceof Error
+          ? error
+          : new Error(translateCurrent("auth.errors.loginFailed"));
       }
     },
     [authEnabled, completeAuthChange],
@@ -342,7 +360,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({
     ) => {
       try {
         if (authEnabled === false) {
-          throw new Error("Authentication is disabled");
+          throw new Error(translateCurrent("auth.errors.disabled"));
         }
         const response = await authRegister(email, password, name, setupCode);
 
@@ -359,10 +377,12 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({
             "message" in error.response.data &&
             typeof error.response.data.message === "string"
               ? error.response.data.message
-              : "Registration failed";
+              : translateCurrent("auth.errors.registrationFailed");
           throw new Error(message);
         }
-        throw error instanceof Error ? error : new Error("Registration failed");
+        throw error instanceof Error
+          ? error
+          : new Error(translateCurrent("auth.errors.registrationFailed"));
       }
     },
     [authEnabled, completeAuthChange],
@@ -376,7 +396,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({
       // Do not claim that the user signed out when the server session could
       // still be refreshed. This also avoids an enforced-OIDC redirect loop.
       console.error("Logout failed", error);
-      toast.error("Could not sign out. Please try again.");
+      toast.error(translateCurrent("auth.errors.signOutFailed"));
       return;
     }
     suppressOidcAutoLogin();

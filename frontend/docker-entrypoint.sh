@@ -7,8 +7,18 @@ export BACKEND_URL="${BACKEND_URL:-backend:8000}"
 
 echo "Configuring nginx with BACKEND_URL: ${BACKEND_URL}"
 
+# 512m floor keeps large backup imports working when only the backend has UPLOAD_MAX_MB set.
+if [ -z "${CLIENT_MAX_BODY_SIZE:-}" ]; then
+    CLIENT_MAX_BODY_SIZE=$(awk -v upload="${UPLOAD_MAX_MB:-100}" -v file="${FILE_UPLOAD_MAX_MB:-100}" 'BEGIN {
+        limit = (upload + 0 > file + 0 ? upload + 0 : file + 0)
+        limit = int(limit) + 2
+        print (limit < 512 ? 512 : limit) "m"
+    }')
+fi
+
 # Replace only our custom placeholder and preserve nginx runtime vars like $http_upgrade
 ESCAPED_BACKEND_URL=$(printf '%s\n' "$BACKEND_URL" | sed 's/[\/&]/\\&/g')
+ESCAPED_CLIENT_MAX_BODY_SIZE=$(printf '%s\n' "$CLIENT_MAX_BODY_SIZE" | sed 's/[\/&]/\\&/g')
 # Docker's embedded DNS accepts service names directly. Other platforms may
 # rely on libc search domains, so preserve their startup name resolution.
 BACKEND_RESOLVER_CONFIG=""
@@ -34,6 +44,7 @@ else
 fi
 sed -e "s/__BACKEND_URL__/${ESCAPED_BACKEND_URL}/g" \
     -e "s/__BACKEND_RESOLVER_CONFIG__/${BACKEND_RESOLVER_CONFIG}/g" \
+    -e "s/__CLIENT_MAX_BODY_SIZE__/${ESCAPED_CLIENT_MAX_BODY_SIZE}/g" \
     -e "s/__BACKEND_RESOLVE__/${BACKEND_RESOLVE}/g" \
     /etc/nginx/nginx.conf.template > /tmp/nginx.conf
 

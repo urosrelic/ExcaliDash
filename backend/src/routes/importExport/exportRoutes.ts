@@ -540,7 +540,8 @@ History is included in each drawing's excalidash.history field. Restore with a v
 export const registerExcalidashExportRoute = (
   deps: RegisterImportExportDeps,
 ) => {
-  const { app, prisma, requireAuth, asyncHandler } = deps;
+  const { app, prisma, requireAuth, asyncHandler, MAX_UPLOAD_SIZE_BYTES } =
+    deps;
 
   app.get(
     "/export/excalidash/estimate",
@@ -590,6 +591,12 @@ export const registerExcalidashExportRoute = (
                 String(estimatedBytes),
               );
             }
+            // The archive is streamed, so its final size is only known to the
+            // client, which compares the download against this limit.
+            res.setHeader(
+              "X-Excalidash-Upload-Limit",
+              String(MAX_UPLOAD_SIZE_BYTES),
+            );
             res.setHeader("X-Accel-Buffering", "no");
             res.setHeader("Content-Type", "application/zip");
             res.setHeader(

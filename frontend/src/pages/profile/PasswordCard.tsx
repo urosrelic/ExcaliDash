@@ -10,10 +10,10 @@ import {
 } from "../../utils/passwordPolicy";
 import {
   SettingsCard,
-  SettingsRow,
   settingsButtonClass,
   settingsSelectClass,
 } from "../settings/SettingsRow";
+import { useLocale } from "../../context/useLocale";
 
 const roseButtonClass = "ui-button-danger";
 
@@ -31,6 +31,7 @@ export const PasswordCard: React.FC<Props> = ({
   onSuccess,
 }) => {
   const navigate = useNavigate();
+  const { t } = useLocale();
   const passwordPolicy = getPasswordPolicy();
   const [loading, setLoading] = useState(false);
   const [currentPassword, setCurrentPassword] = useState("");
@@ -52,7 +53,7 @@ export const PasswordCard: React.FC<Props> = ({
 
   const handleChangePassword = async () => {
     if (!currentPassword || !newPassword || !confirmPassword) {
-      onError("All password fields are required");
+      onError(t("password.errors.allRequired"));
       return;
     }
 
@@ -62,7 +63,7 @@ export const PasswordCard: React.FC<Props> = ({
       return;
     }
     if (newPassword !== confirmPassword) {
-      onError("New passwords do not match");
+      onError(t("password.newPasswordsMismatch"));
       return;
     }
 
@@ -74,14 +75,14 @@ export const PasswordCard: React.FC<Props> = ({
         currentPassword,
         newPassword,
       });
-      onSuccess("Password changed successfully");
+      onSuccess(t("password.changed"));
       resetForm();
       setTimeout(() => {
         logout();
         navigate("/login");
       }, 2000);
     } catch (err: unknown) {
-      let message = "Failed to change password";
+      let message = t("password.errors.changeFailed");
       if (api.isAxiosError(err)) {
         message =
           err.response?.data?.message ?? err.response?.data?.error ?? message;
@@ -92,105 +93,113 @@ export const PasswordCard: React.FC<Props> = ({
     }
   };
 
-  const fieldLabelClass =
-    "mb-1 block text-xs font-semibold text-slate-500 dark:text-neutral-400";
+  const fieldLabelClass = "ui-field-label mb-1 block";
 
   return (
-    <section aria-label="Change password">
+    <section aria-label={t("password.change")}>
       <SettingsCard>
-        {!showPasswordForm ? (
-          <SettingsRow
-            title="Change password"
-            description="You will be signed out afterwards"
-          >
-            <button
-              onClick={() => setShowPasswordForm(true)}
-              className={roseButtonClass}
-            >
-              Change password
-            </button>
-          </SettingsRow>
-        ) : (
-          <div className="max-w-md space-y-3 px-4 py-3.5 sm:px-5">
-            <div>
-              <label htmlFor="currentPassword" className={fieldLabelClass}>
-                Current Password
-              </label>
-              <PasswordInput
-                id="currentPassword"
-                value={currentPassword}
-                onChange={(event) => setCurrentPassword(event.target.value)}
-                className={`${settingsSelectClass} w-full`}
-                placeholder="Enter current password"
-              />
+        <div className="px-4 py-3.5 sm:px-5">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <div className="min-w-0 flex-1 basis-32">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white sm:text-base">
+                {t("password.change")}
+              </h3>
+              <p className="mt-0.5 text-xs font-medium text-slate-500 dark:text-neutral-400">
+                {t("password.signedOutAfterwards")}
+              </p>
             </div>
-
-            <div>
-              <label htmlFor="newPassword" className={fieldLabelClass}>
-                New Password
-              </label>
-              <PasswordInput
-                id="newPassword"
-                value={newPassword}
-                onChange={(event) => setNewPassword(event.target.value)}
-                minLength={passwordPolicy.minLength}
-                maxLength={passwordPolicy.maxLength}
-                pattern={passwordPolicy.patternHtml}
-                className={`${settingsSelectClass} w-full`}
-                placeholder="Enter new password"
-              />
-              <PasswordRequirements
-                password={newPassword}
-                policy={passwordPolicy}
-                className="text-slate-600 dark:text-neutral-400"
-              />
-            </div>
-
-            <div>
-              <label htmlFor="confirmPassword" className={fieldLabelClass}>
-                Confirm New Password
-              </label>
-              <PasswordInput
-                id="confirmPassword"
-                value={confirmPassword}
-                onChange={(event) => setConfirmPassword(event.target.value)}
-                minLength={passwordPolicy.minLength}
-                maxLength={passwordPolicy.maxLength}
-                pattern={passwordPolicy.patternHtml}
-                className={`${settingsSelectClass} w-full`}
-                placeholder="Confirm new password"
-              />
-              <PasswordMatch
-                password={newPassword}
-                confirmPassword={confirmPassword}
-              />
-            </div>
-
-            <div className="flex gap-2 pt-1">
+            {!showPasswordForm && (
               <button
-                onClick={() => void handleChangePassword()}
-                disabled={
-                  loading ||
-                  !currentPassword ||
-                  !newPassword ||
-                  !confirmPassword
-                }
-                className={roseButtonClass}
+                onClick={() => setShowPasswordForm(true)}
+                className={`${roseButtonClass} ml-auto`}
               >
-                {loading ? "Changing..." : "Change Password"}
+                {t("password.change")}
               </button>
-              {!mustResetPassword && (
-                <button
-                  onClick={resetForm}
-                  disabled={loading}
-                  className={settingsButtonClass}
-                >
-                  Cancel
-                </button>
-              )}
-            </div>
+            )}
           </div>
-        )}
+
+          {showPasswordForm && (
+            <div className="mt-3 max-w-md space-y-3">
+              <div>
+                <label htmlFor="currentPassword" className={fieldLabelClass}>
+                  {t("password.currentPassword")}
+                </label>
+                <PasswordInput
+                  id="currentPassword"
+                  value={currentPassword}
+                  onChange={(event) => setCurrentPassword(event.target.value)}
+                  className={`${settingsSelectClass} w-full`}
+                  placeholder={t("password.enterCurrent")}
+                />
+              </div>
+
+              <div>
+                <label htmlFor="newPassword" className={fieldLabelClass}>
+                  {t("password.newPassword")}
+                </label>
+                <PasswordInput
+                  id="newPassword"
+                  value={newPassword}
+                  onChange={(event) => setNewPassword(event.target.value)}
+                  minLength={passwordPolicy.minLength}
+                  maxLength={passwordPolicy.maxLength}
+                  pattern={passwordPolicy.patternHtml}
+                  className={`${settingsSelectClass} w-full`}
+                  placeholder={t("password.enterNew")}
+                />
+                <PasswordRequirements
+                  password={newPassword}
+                  policy={passwordPolicy}
+                  className="text-slate-600 dark:text-neutral-400"
+                />
+              </div>
+
+              <div>
+                <label htmlFor="confirmPassword" className={fieldLabelClass}>
+                  {t("password.confirmNewPassword")}
+                </label>
+                <PasswordInput
+                  id="confirmPassword"
+                  value={confirmPassword}
+                  onChange={(event) => setConfirmPassword(event.target.value)}
+                  minLength={passwordPolicy.minLength}
+                  maxLength={passwordPolicy.maxLength}
+                  pattern={passwordPolicy.patternHtml}
+                  className={`${settingsSelectClass} w-full`}
+                  placeholder={t("password.confirmNewPassword")}
+                />
+                <PasswordMatch
+                  password={newPassword}
+                  confirmPassword={confirmPassword}
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-1">
+                {!mustResetPassword && (
+                  <button
+                    onClick={resetForm}
+                    disabled={loading}
+                    className={settingsButtonClass}
+                  >
+                    {t("common.cancel")}
+                  </button>
+                )}
+                <button
+                  onClick={() => void handleChangePassword()}
+                  disabled={
+                    loading ||
+                    !currentPassword ||
+                    !newPassword ||
+                    !confirmPassword
+                  }
+                  className={roseButtonClass}
+                >
+                  {loading ? t("password.changing") : t("password.change")}
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
       </SettingsCard>
     </section>
   );

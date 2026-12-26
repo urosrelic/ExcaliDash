@@ -3,6 +3,8 @@ import { createPortal } from "react-dom";
 import { X, RotateCcw, Clock, ChevronDown } from "lucide-react";
 import * as api from "../api";
 import clsx from "clsx";
+import { useLocale } from "../context/useLocale";
+import { formatDateTime, formatTimeAgoShort } from "../i18n/format";
 
 type Props = {
   drawingId: string;
@@ -15,17 +17,6 @@ type Props = {
   onPreview: (snapshot: api.DrawingSnapshotFull | null) => void;
 };
 
-function timeAgo(dateStr: string): string {
-  const seconds = Math.floor((Date.now() - new Date(dateStr).getTime()) / 1000);
-  if (seconds < 60) return "just now";
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes}m ago`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h ago`;
-  const days = Math.floor(hours / 24);
-  return `${days}d ago`;
-}
-
 export const HistoryPanel: React.FC<Props> = ({
   drawingId,
   anchorRef,
@@ -36,6 +27,7 @@ export const HistoryPanel: React.FC<Props> = ({
   onRestoreSnapshot,
   onPreview,
 }) => {
+  const { locale, t } = useLocale();
   const [snapshots, setSnapshots] = useState<api.DrawingSnapshotSummary[]>([]);
   const [totalCount, setTotalCount] = useState(0);
   const [retentionDays, setRetentionDays] = useState<number | null>(null);
@@ -186,32 +178,26 @@ export const HistoryPanel: React.FC<Props> = ({
         aria-hidden="true"
       />
       <div
-        className="ui-card fixed z-[160] flex max-h-[min(32rem,calc(100vh-5.75rem))] w-[min(360px,calc(100vw-24px))] flex-col overflow-hidden animate-in fade-in slide-in-from-top-3 duration-200"
+        className="ui-card fixed z-[160] mt-3 flex max-h-[min(32rem,calc(100vh-5.75rem))] w-[min(360px,calc(100vw-24px))] flex-col overflow-hidden animate-in fade-in slide-in-from-top-3 duration-200"
         style={position}
         role="dialog"
         aria-modal="false"
-        aria-label="Version history"
+        aria-label={t("editor.history.title")}
       >
         {/* Header */}
-        <div className="flex items-center gap-3 border-b-2 border-slate-100 px-4 py-3.5 dark:border-neutral-800">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border-2 border-slate-800 bg-indigo-400 text-slate-900 dark:border-neutral-700 dark:bg-indigo-400 dark:text-black">
+        <div className="ui-panel-header">
+          <div className="ui-tile bg-indigo-400">
             <Clock size={17} />
           </div>
-          <h2 className="text-base font-bold text-slate-900 dark:text-white">
-            Version history
-          </h2>
-          {totalCount > 0 && (
-            <span className="rounded-full border-2 border-slate-800 bg-white px-2 py-0.5 text-[11px] font-semibold dark:border-neutral-600 dark:bg-neutral-800 dark:text-neutral-200">
-              {totalCount}
-            </span>
-          )}
+          <h2 className="ui-panel-title">{t("editor.history.title")}</h2>
+          {totalCount > 0 && <span className="ui-count">{totalCount}</span>}
           <button
             onClick={() => {
               if (!restoring) onClose();
             }}
             disabled={restoring}
-            aria-label="Close version history"
-            className="ui-icon-button ml-auto h-8 w-8 border-transparent bg-transparent shadow-none hover:border-slate-200 dark:bg-transparent dark:hover:border-neutral-700"
+            aria-label={t("editor.history.close")}
+            className="ui-ghost-button ml-auto"
           >
             <X size={18} />
           </button>
@@ -220,15 +206,16 @@ export const HistoryPanel: React.FC<Props> = ({
         {/* Snapshot list */}
         <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto">
           {loading ? (
-            <div className="flex items-center justify-center py-12 text-slate-400">
-              <span className="text-sm font-semibold">Loading history…</span>
+            <div className="flex items-center justify-center py-12 text-slate-500 dark:text-neutral-400">
+              <span className="text-sm font-semibold">
+                {t("editor.history.loading")}
+              </span>
             </div>
           ) : snapshots.length === 0 ? (
-            <div className="flex flex-col items-center justify-center gap-2 py-12 text-slate-400">
+            <div className="flex flex-col items-center justify-center gap-2 px-4 py-12 text-slate-500 dark:text-neutral-400">
               <Clock size={32} />
-              <span className="text-sm font-semibold">No history yet</span>
-              <span className="text-center text-xs font-medium">
-                Versions are saved automatically as you edit.
+              <span className="text-sm font-semibold">
+                {t("editor.history.empty")}
               </span>
             </div>
           ) : (
@@ -238,22 +225,24 @@ export const HistoryPanel: React.FC<Props> = ({
                   key={snap.id}
                   onClick={() => handlePreview(snap.id)}
                   className={clsx(
-                    "flex cursor-pointer select-none items-center justify-between gap-3 border-l-4 border-transparent px-4 py-3.5 transition-colors hover:bg-indigo-50/60 dark:hover:bg-neutral-800/40",
-                    previewId === snap.id &&
-                      "border-indigo-500 bg-indigo-50 dark:bg-indigo-900/20",
+                    "flex min-h-[68px] cursor-pointer select-none items-center justify-between gap-3 px-4 py-3 transition-colors",
+                    previewId === snap.id
+                      ? "bg-indigo-50 dark:bg-indigo-500/15"
+                      : "hover:bg-slate-50 dark:hover:bg-neutral-800",
                   )}
                 >
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2">
-                      <span className="text-sm font-semibold text-slate-900 dark:text-white">
-                        Version {snap.version}
+                      <span className="text-sm font-bold text-slate-900 dark:text-white">
+                        {t("editor.history.version", { version: snap.version })}
                       </span>
-                      <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500 dark:bg-neutral-800 dark:text-neutral-400">
-                        {timeAgo(snap.createdAt)}
+                      <span className="ui-tag">
+                        {formatTimeAgoShort(snap.createdAt, locale) ??
+                          t("editor.history.justNow")}
                       </span>
                     </div>
-                    <div className="mt-1 text-[11px] font-medium text-slate-400 dark:text-neutral-500">
-                      {new Date(snap.createdAt).toLocaleString()}
+                    <div className="mt-1 text-xs font-medium text-slate-500 dark:text-neutral-400">
+                      {formatDateTime(snap.createdAt, locale)}
                     </div>
                   </div>
 
@@ -266,23 +255,23 @@ export const HistoryPanel: React.FC<Props> = ({
                         onClick={() => handleRestore(snap.id)}
                         disabled={restoring}
                         className={clsx(
-                          "ui-button-primary px-2.5 py-1 text-xs",
+                          "ui-button-sm",
                           confirmRestore === snap.id
-                            ? "bg-amber-400 text-black hover:bg-amber-300 dark:bg-amber-400 dark:text-black"
-                            : "",
+                            ? "ui-button-warning"
+                            : "ui-button-primary",
                         )}
                       >
                         <RotateCcw size={12} strokeWidth={2.5} />
                         {confirmRestore === snap.id
-                          ? "Confirm?"
+                          ? t("editor.history.confirmRestore")
                           : restoring
-                            ? "Restoring…"
-                            : "Restore"}
+                            ? t("editor.history.restoring")
+                            : t("editor.history.restore")}
                       </button>
                     ) : (
                       <ChevronDown
                         size={16}
-                        className="text-slate-350 dark:text-neutral-700"
+                        className="text-slate-400 dark:text-neutral-500"
                       />
                     )}
                   </div>
@@ -293,13 +282,11 @@ export const HistoryPanel: React.FC<Props> = ({
         </div>
 
         {/* Footer */}
-        <div className="border-t-2 border-slate-100 px-4 py-3 dark:border-neutral-800">
-          <p className="text-center text-xs font-semibold text-slate-400 dark:text-neutral-500">
+        <div className="ui-panel-footer justify-center py-3">
+          <p className="text-center text-xs font-medium text-slate-500 dark:text-neutral-400">
             {retentionDays === null
-              ? "Older versions are removed automatically"
-              : `Versions are kept for ${retentionDays} ${
-                  retentionDays === 1 ? "day" : "days"
-                }`}
+              ? t("editor.history.retentionAutomatic")
+              : t("editor.history.retention", { days: retentionDays })}
           </p>
         </div>
       </div>

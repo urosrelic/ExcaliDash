@@ -16,12 +16,10 @@ import { GoogleDriveBackupCard } from "./settings/GoogleDriveBackupCard";
 import { AdvancedSettings } from "./settings/AdvancedSettings";
 import { SettingsConfirmModals } from "./settings/SettingsConfirmModals";
 import { ApiKeysCard } from "./profile/ApiKeysCard";
-import { Toaster } from "sonner";
-import { displayFontFamily } from "../utils/displayFont";
-import {
-  EXCALIDASH_REQUIRED_MESSAGE,
-  isExcalidashFile,
-} from "../utils/importUtils";
+import { AppToaster } from "../components/AppToaster";
+import { useLocale } from "../context/useLocale";
+import { translateCurrent, type TranslationKey } from "../i18n";
+import { isExcalidashFile } from "../utils/importUtils";
 import { resetImageCompressionMemo } from "../utils/imageCompression";
 import {
   IMAGE_COMPRESSION_ENABLED_KEY,
@@ -29,9 +27,11 @@ import {
   readImageCompressionThresholdMb,
   writeImageCompressionThresholdMb,
 } from "../utils/imageCompressionSettings";
+const NO_DEFAULT_ELEMENT_STYLE = {};
 export const Settings: React.FC = () => {
   const [collections, setCollections] = useState<Collection[]>([]);
   const navigate = useNavigate();
+  const { t } = useLocale();
   const { theme, themePreference, setThemePreference } = useTheme();
   const { authEnabled, user, authMode } = useAuth();
   const backupImport = useBackupImport();
@@ -42,6 +42,10 @@ export const Settings: React.FC = () => {
   const [appendDroppedDrawings, setAppendDroppedDrawings] = usePreference(
     "appendDroppedDrawings",
     false,
+  );
+  const [defaultElementStyle, setDefaultElementStyle] = usePreference(
+    "defaultElementStyle",
+    NO_DEFAULT_ELEMENT_STYLE,
   );
   const mustResetPassword = Boolean(user?.mustResetPassword);
   const [settingsSuccess, setSettingsSuccess] = useState("");
@@ -107,11 +111,16 @@ export const Settings: React.FC = () => {
       missingImages: number;
     };
   }>({ isOpen: false, file: null, info: null });
-  const [backupExportDialog, setBackupExportDialog] = useState({
+  const [backupExportDialog, setBackupExportDialog] = useState<{
+    isOpen: boolean;
+    message: string;
+    canRecover: boolean;
+    titleKey: TranslationKey;
+  }>({
     isOpen: false,
     message: "",
     canRecover: false,
-    recovered: false,
+    titleKey: "settings.backup.exportFailedTitle",
   });
   const [backupImportLoading, setBackupImportLoading] = useState(false);
   const [backupImportSuccess, setBackupImportSuccess] = useState(false);
@@ -119,7 +128,8 @@ export const Settings: React.FC = () => {
     isOpen: boolean;
     message: string;
   }>({ isOpen: false, message: "" });
-  const appVersion = import.meta.env.VITE_APP_VERSION || "Unknown version";
+  const appVersion =
+    import.meta.env.VITE_APP_VERSION || t("settings.unknownVersion");
   const buildLabel = import.meta.env.VITE_APP_BUILD_LABEL;
   const isManagedAuthMode = authMode !== "local";
   const UPDATE_CHANNEL_KEY = "excalidash-update-channel";
@@ -183,7 +193,7 @@ export const Settings: React.FC = () => {
         // Ignore unavailable storage in private/embedded contexts.
       }
     } catch (err: unknown) {
-      let message = "Failed to check for updates";
+      let message = translateCurrent("settings.errors.checkUpdates");
       if (api.isAxiosError(err)) {
         message =
           err.response?.data?.message || err.response?.data?.error || message;
@@ -212,7 +222,7 @@ export const Settings: React.FC = () => {
       }
       window.location.reload();
     } catch (err: unknown) {
-      let message = "Failed to update authentication setting";
+      let message = t("settings.errors.updateAuth");
       if (api.isAxiosError(err)) {
         message =
           err.response?.data?.message || err.response?.data?.error || message;
@@ -278,17 +288,34 @@ export const Settings: React.FC = () => {
       link.click();
       document.body.removeChild(link);
       window.URL.revokeObjectURL(url);
-      if (missingImages > 0) {
+      const uploadLimit = Number(
+        response.headers["x-excalidash-upload-limit"] || Infinity,
+      );
+      const limitWarning =
+        blob.size > uploadLimit
+          ? t("settings.backup.importLimit", { variable: "UPLOAD_MAX_MB" })
+          : "";
+      if (missingImages > 0 || limitWarning) {
         setBackupExportDialog({
           isOpen: true,
           canRecover: false,
-          recovered: true,
-          message: `Recovery copy downloaded with ${missingImages} missing image(s). Available drawings, history and stored images were preserved. Missing image bytes cannot be recovered from this file. This is an incomplete backup.`,
+          titleKey:
+            missingImages > 0
+              ? "settings.backup.recoveredTitle"
+              : "settings.backup.exportedTitle",
+          message: [
+            missingImages > 0
+              ? t("settings.backup.recoveredMessage", { count: missingImages })
+              : "",
+            limitWarning,
+          ]
+            .filter(Boolean)
+            .join(" "),
         });
       }
     } catch (err: unknown) {
       console.error("Backup export failed:", err);
-      let message = "Failed to export backup. Please try again.";
+      let message = t("settings.errors.exportBackup");
       let canRecover = false;
       if (api.isAxiosError(err)) {
         let data = err.response?.data;
@@ -310,7 +337,7 @@ export const Settings: React.FC = () => {
         isOpen: true,
         message,
         canRecover,
-        recovered: false,
+        titleKey: "settings.backup.exportFailedTitle",
       });
     } finally {
       setExportProgress(null);
@@ -320,7 +347,7 @@ export const Settings: React.FC = () => {
     if (!isExcalidashFile(file)) {
       setBackupImportError({
         isOpen: true,
-        message: EXCALIDASH_REQUIRED_MESSAGE,
+        message: t("settings.errors.excalidashRequired"),
       });
       return;
     }
@@ -370,7 +397,7 @@ export const Settings: React.FC = () => {
       });
     } catch (err: unknown) {
       console.error("Legacy DB verify failed:", err);
-      let message = "Failed to verify legacy database file.";
+      let message = t("settings.errors.verifyLegacyDb");
       if (api.isAxiosError(err)) {
         message =
           err.response?.data?.message || err.response?.data?.error || message;
@@ -411,32 +438,17 @@ export const Settings: React.FC = () => {
     >
       {" "}
       <div className="mx-auto w-full max-w-3xl">
-        <Toaster position="top-right" />
-        <h1
-          className="text-3xl sm:text-4xl lg:text-5xl mb-6 lg:mb-8 text-slate-900 dark:text-white pl-1"
-          style={{ fontFamily: displayFontFamily }}
-        >
-          {" "}
-          Settings{" "}
-        </h1>{" "}
+        <AppToaster />
+        <h1 className="ui-page-title"> {t("sidebar.settings")} </h1>{" "}
         {authToggleError && (
-          <div className="mb-6 p-4 bg-red-50 dark:bg-red-900/20 border-2 border-red-200 dark:border-red-800 rounded-xl">
-            {" "}
-            <p className="text-red-800 dark:text-red-200 font-medium">
-              {authToggleError}
-            </p>{" "}
-          </div>
+          <div className="ui-alert-error mb-6">{authToggleError}</div>
         )}{" "}
         {settingsSuccess && (
-          <div className="mb-6 rounded-xl border-2 border-green-200 bg-green-50 p-4 dark:border-green-800 dark:bg-green-950">
-            <p className="font-medium text-green-800 dark:text-green-200">
-              {settingsSuccess}
-            </p>
-          </div>
+          <div className="ui-alert-success mb-6">{settingsSuccess}</div>
         )}{" "}
         {/* API keys are per-user, so they only exist with auth on. */}
         {authEnabled !== false && (
-          <div className="mb-10">
+          <div className="mb-8">
             <ApiKeysCard
               disabled={mustResetPassword}
               onSuccess={setSettingsSuccess}
@@ -461,6 +473,8 @@ export const Settings: React.FC = () => {
             onCompactSidebarChange={setCompactSidebar}
             appendDroppedDrawings={appendDroppedDrawings}
             onAppendDroppedDrawingsChange={setAppendDroppedDrawings}
+            defaultElementStyle={defaultElementStyle}
+            onDefaultElementStyleChange={setDefaultElementStyle}
             updateChannel={updateChannel}
             updateInfo={updateInfo}
             updateLoading={updateLoading}
@@ -518,7 +532,7 @@ export const Settings: React.FC = () => {
               isOpen: false,
               message: "",
               canRecover: false,
-              recovered: false,
+              titleKey: "settings.backup.exportFailedTitle",
             })
           }
           exportRecoveryCopy={() => {
@@ -526,7 +540,7 @@ export const Settings: React.FC = () => {
               isOpen: false,
               message: "",
               canRecover: false,
-              recovered: false,
+              titleKey: "settings.backup.exportFailedTitle",
             });
             void exportBackup(true);
           }}

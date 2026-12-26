@@ -30,11 +30,16 @@ interface SidebarFooterProps {
   onLogout: () => void;
 }
 
+const footerItemClass = (compact: boolean) =>
+  compact
+    ? "ui-menu-item gap-3 px-2"
+    : "ui-button-secondary w-full justify-start gap-3";
+
 const footerButtonClass = (isActive: boolean, compact: boolean) =>
   clsx(
-    compact ? "ui-menu-item" : "ui-button-secondary w-full justify-start",
+    footerItemClass(compact),
     isActive
-      ? "bg-indigo-50 text-indigo-900 -translate-y-0.5 dark:bg-neutral-700 dark:text-white"
+      ? "bg-indigo-50 text-indigo-900 dark:bg-neutral-700 dark:text-white"
       : "",
   );
 
@@ -53,7 +58,7 @@ export const SidebarFooter: React.FC<SidebarFooterProps> = ({
   const footerRef = useRef<HTMLDivElement>(null);
   const actionsId = useId();
   const isAdmin = user?.role === "ADMIN";
-  const name = user?.name || "Workspace";
+  const name = user?.name || t("sidebar.workspace");
   const selectPage = (path: string) => {
     setIsOpen(false);
     navigate(path);
@@ -78,12 +83,12 @@ export const SidebarFooter: React.FC<SidebarFooterProps> = ({
   return (
     <div
       ref={footerRef}
-      className="relative shrink-0 px-3 py-3 border-t border-slate-200/50 dark:border-neutral-800"
+      className="relative shrink-0 border-t-2 border-slate-100 px-3 py-3 dark:border-neutral-800"
     >
       {compact && (
         <button
           type="button"
-          aria-label="Account menu"
+          aria-label={t("sidebar.accountMenu")}
           aria-expanded={isOpen}
           aria-controls={actionsId}
           onClick={() => setIsOpen((open) => !open)}
@@ -123,11 +128,9 @@ export const SidebarFooter: React.FC<SidebarFooterProps> = ({
           }}
           onClick={() => selectPage("/collections?id=trash")}
           className={clsx(
-            compact
-              ? "ui-menu-item"
-              : "ui-button-secondary w-full justify-start",
+            footerItemClass(compact),
             selectedCollectionId === "trash" || isTrashDragOver
-              ? "bg-rose-50 dark:bg-rose-900/30 text-rose-900 dark:text-rose-300 -translate-y-0.5"
+              ? "bg-rose-50 dark:bg-rose-900/30 text-rose-900 dark:text-rose-300"
               : "hover:bg-rose-50 hover:text-rose-900 dark:hover:bg-rose-900/30 dark:hover:text-rose-300",
           )}
         >
@@ -179,16 +182,20 @@ export const SidebarFooter: React.FC<SidebarFooterProps> = ({
         </button>
 
         {authEnabled && (
-          <div className="mt-2 pt-2 border-t border-slate-200 dark:border-neutral-700">
+          <div
+            className={
+              compact
+                ? "mt-1 border-t-2 border-slate-100 pt-1 dark:border-neutral-800"
+                : undefined
+            }
+          >
             <button
               onClick={() => {
                 setIsOpen(false);
                 onLogout();
               }}
               className={clsx(
-                compact
-                  ? "ui-menu-item"
-                  : "ui-button-secondary w-full justify-start",
+                footerItemClass(compact),
                 "text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/30",
               )}
             >

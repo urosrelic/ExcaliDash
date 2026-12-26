@@ -11,12 +11,13 @@ import multer from "multer";
 import { z } from "zod";
 import helmet from "helmet";
 import rateLimit from "express-rate-limit";
-import { v4 as uuidv4 } from "uuid";
+import { randomUUID } from "crypto";
 import { PrismaClient, Prisma } from "./generated/client";
 import {
   sanitizeDrawingData,
   validateImportedDrawing,
   sanitizeText,
+  stripControlCharacters,
   sanitizeSvg,
   elementSchema,
   appStateSchema,
@@ -40,7 +41,6 @@ import {
   reclaimSqliteFreeSpace,
   waitForSqliteMaintenance,
 } from "./db/sqliteMaintenance";
-import { createDrawingsCacheStore } from "./server/drawingsCache";
 import { registerCsrfProtection } from "./server/csrf";
 import { registerSocketHandlers } from "./server/socket";
 import {
@@ -122,7 +122,7 @@ const MAX_IMPORT_ARCHIVE_ENTRIES = 6000;
 const MAX_IMPORT_COLLECTIONS = 1000;
 const MAX_IMPORT_DRAWINGS = 5000;
 const MAX_IMPORT_MANIFEST_BYTES = 2 * 1024 * 1024;
-const MAX_IMPORT_TOTAL_EXTRACTED_BYTES = 120 * 1024 * 1024;
+const MAX_IMPORT_TOTAL_EXTRACTED_BYTES = config.importMaxTotalBytes;
 const MAX_IMPORT_DRAWING_BYTES = Math.min(
   config.uploadMaxBytes,
   MAX_IMPORT_TOTAL_EXTRACTED_BYTES,
@@ -177,6 +177,11 @@ const io = new Server(httpServer, {
     credentials: true,
   },
   maxHttpBufferSize: BODY_LIMIT_BYTES,
+  perMessageDeflate: {
+    threshold: 1024,
+    serverMaxWindowBits: 12,
+    zlibDeflateOptions: { memLevel: 5 },
+  },
 });
 const parseJsonField = <T>(
   rawValue: string | null | undefined,
@@ -193,13 +198,6 @@ const parseJsonField = <T>(
     return fallback;
   }
 };
-const DRAWINGS_CACHE_TTL_MS = config.drawingsCacheTtlMs;
-const {
-  buildDrawingsCacheKey,
-  getCachedDrawingsBody,
-  cacheDrawingsResponse,
-  invalidateDrawingsCache,
-} = createDrawingsCacheStore(DRAWINGS_CACHE_TTL_MS);
 const getUserTrashCollectionId = (userId: string): string => `trash:${userId}`;
 const ensureTrashCollection = async (
   db: Prisma.TransactionClient | PrismaClient,
@@ -256,7 +254,7 @@ app.use((req, _res, next) => {
   next();
 });
 app.use((req, res, next) => {
-  const requestId = uuidv4();
+  const requestId = randomUUID();
   req.headers["x-request-id"] = requestId;
   res.setHeader("X-Request-ID", requestId);
   next();
@@ -307,6 +305,7 @@ app.use(
       "x-request-id",
       "x-excalidash-missing-images",
       "x-excalidash-estimated-bytes",
+      "x-excalidash-upload-limit",
     ],
   }),
 );
@@ -372,7 +371,11 @@ const filesFieldSchema = z
   .optional()
   .transform((value) => (value === null ? undefined : value));
 const drawingBaseSchema = z.object({
-  name: z.string().trim().min(1).max(255).optional(),
+  name: z
+    .string()
+    .transform(stripControlCharacters)
+    .pipe(z.string().trim().min(1).max(255))
+    .optional(),
   collectionId: z.union([z.string().trim().min(1), z.null()]).optional(),
   preview: z.string().nullable().optional(),
 });
@@ -464,6 +467,29 @@ const drawingUpdateSchema = drawingUpdateSchemaBase.refine(
   (data) => sanitizeDrawingUpdateData(data, true),
   { message: "Invalid or malicious drawing data detected" },
 );
+const drawingSceneDeltaSchema = z
+  .object({
+    baseVersion: z.number().int().positive(),
+    upserts: elementSchema
+      .refine((element) => typeof element.id === "string")
+      .array()
+      .default([]),
+    removedIds: z.string().min(1).max(200).array().default([]),
+    moves: z
+      .tuple([z.string().min(1).max(200), z.string().max(200).nullable()])
+      .array()
+      .optional(),
+    appState: appStateSchema.optional(),
+    files: filesFieldSchema,
+    check: z
+      .object({ count: z.number().int().min(0), versions: z.number() })
+      .optional(),
+  })
+  .refine(
+    (data) =>
+      sanitizeDrawingUpdateData(data as { files?: typeof data.files }, true),
+    { message: "Invalid or malicious drawing data detected" },
+  );
 const respondWithValidationErrors = (
   res: express.Response,
   issues: z.ZodIssue[],
@@ -476,7 +502,10 @@ const respondWithValidationErrors = (
     res.status(400).json({ error: "Invalid drawing payload", details: issues });
   }
 };
-const collectionNameSchema = z.string().trim().min(1).max(100);
+const collectionNameSchema = z
+  .string()
+  .transform(stripControlCharacters)
+  .pipe(z.string().trim().min(1).max(100));
 const validateSqliteHeader = (filePath: string): boolean => {
   try {
     const buffer = Buffer.alloc(16);
@@ -630,13 +659,10 @@ registerDashboardRoutes(app, {
   validateImportedDrawing,
   drawingCreateSchema,
   drawingUpdateSchema,
+  drawingSceneDeltaSchema,
   respondWithValidationErrors,
   collectionNameSchema,
   ensureTrashCollection,
-  invalidateDrawingsCache,
-  buildDrawingsCacheKey,
-  getCachedDrawingsBody,
-  cacheDrawingsResponse,
   MAX_PAGE_SIZE,
   config,
   logAuditEvent,
@@ -652,7 +678,6 @@ registerStorageRoutes(app, {
   requireAuth,
   asyncHandler,
   parseJsonField,
-  invalidateDrawingsCache,
   io,
 });
 registerImportExportRoutes({
@@ -668,7 +693,6 @@ registerImportExportRoutes({
   sanitizeText,
   validateImportedDrawing,
   ensureTrashCollection,
-  invalidateDrawingsCache,
   removeFileIfExists,
   verifyDatabaseIntegrityAsync,
   MAX_IMPORT_ARCHIVE_ENTRIES,
@@ -677,6 +701,7 @@ registerImportExportRoutes({
   MAX_IMPORT_MANIFEST_BYTES,
   MAX_IMPORT_DRAWING_BYTES,
   MAX_IMPORT_TOTAL_EXTRACTED_BYTES,
+  MAX_UPLOAD_SIZE_BYTES,
 });
 setupSentryExpressErrorHandler(app);
 app.use(errorHandler);

@@ -27,7 +27,6 @@ import {
 import {
   type LinkShareConfig,
   type UpdateCheckConfig,
-  parseDrawingsCacheTtlMs,
   parseTrustProxy,
   resolveLinkShareConfig,
   resolveUpdateCheckConfig,
@@ -78,7 +77,6 @@ interface Config {
   databaseUrl?: string;
   frontendUrl?: string;
   trustProxy: boolean | number;
-  drawingsCacheTtlMs: number;
   authMode: AuthMode;
   jwtSecret: string;
   jwtAccessExpiresIn: string;
@@ -91,6 +89,7 @@ interface Config {
   snapshotRetentionMs: number;
   snapshotMinIntervalMs: number;
   uploadMaxBytes: number;
+  importMaxTotalBytes: number;
   bodyLimitMb: number;
   fileUploadMaxMb: number;
   fileUploadMaxBytes: number;
@@ -129,6 +128,7 @@ interface OidcConfig {
   clientId: string | null;
   clientSecret: string | null;
   redirectUri: string | null;
+  postLogoutRedirectUri: string | null;
   idTokenSignedResponseAlg: string | null;
   tokenEndpointAuthMethod:
     "none" | "client_secret_basic" | "client_secret_post" | null;
@@ -305,6 +305,7 @@ const resolveOidcConfig = (authMode: AuthMode): OidcConfig => {
     clientId,
     clientSecret,
     redirectUri,
+    postLogoutRedirectUri: readOptionalString("OIDC_POST_LOGOUT_REDIRECT_URI"),
     idTokenSignedResponseAlg,
     tokenEndpointAuthMethod,
     scopes: readString("OIDC_SCOPES", "openid profile email"),
@@ -383,7 +384,6 @@ export const config: Config = {
   databaseUrl: process.env.DATABASE_URL,
   frontendUrl: parseFrontendUrl(readRaw("FRONTEND_URL")),
   trustProxy: parseTrustProxy(),
-  drawingsCacheTtlMs: parseDrawingsCacheTtlMs(),
   authMode: resolvedAuthMode,
   jwtSecret: resolveJwtSecret(resolvedNodeEnv),
   jwtAccessExpiresIn: readString("JWT_ACCESS_EXPIRES_IN", "15m"),
@@ -397,6 +397,7 @@ export const config: Config = {
   snapshotMinIntervalMs:
     readNonNegativeNumber("SNAPSHOT_MIN_INTERVAL_SECONDS", 0) * 1000,
   uploadMaxBytes: readNumber("UPLOAD_MAX_MB", 100) * 1024 * 1024,
+  importMaxTotalBytes: readNumber("IMPORT_MAX_TOTAL_MB", 512) * 1024 * 1024,
   bodyLimitMb: readNumber("BODY_LIMIT_MB", 50),
   fileUploadMaxMb,
   fileUploadMaxBytes: fileUploadMaxMb * 1024 * 1024,

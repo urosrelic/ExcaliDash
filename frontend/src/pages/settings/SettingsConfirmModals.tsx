@@ -2,6 +2,8 @@ import { useState } from "react";
 import type React from "react";
 import { ConfirmModal } from "../../components/ConfirmModal";
 import * as api from "../../api";
+import { useLocale } from "../../context/useLocale";
+import type { TranslationKey } from "../../i18n";
 
 type LegacyDbImportConfirmation = {
   isOpen: boolean;
@@ -51,7 +53,10 @@ type SettingsConfirmModalsProps = {
   >;
   backupImportSuccess: boolean;
   setBackupImportSuccess: React.Dispatch<React.SetStateAction<boolean>>;
-  backupExportDialog: DialogState & { canRecover: boolean; recovered: boolean };
+  backupExportDialog: DialogState & {
+    canRecover: boolean;
+    titleKey: TranslationKey;
+  };
   closeBackupExportDialog: () => void;
   exportRecoveryCopy: () => void;
   backupImportError: DialogState;
@@ -84,6 +89,7 @@ export const SettingsConfirmModals = ({
   setBackupImportLoading: _setBackupImportLoading,
   onStartBackupImport,
 }: SettingsConfirmModalsProps) => {
+  const { t } = useLocale();
   const [importIncludeHistory, setImportIncludeHistory] = useState(true);
   const formatFileMb = (bytes: number) =>
     bytes >= 1024 * 1024
@@ -93,35 +99,38 @@ export const SettingsConfirmModals = ({
     <>
       <ConfirmModal
         isOpen={legacyDbImportConfirmation.isOpen}
-        title="Merge legacy database?"
+        title={t("settings.legacyDb.title")}
         message={
-          <div className="space-y-2 text-left">
-            <div>
-              This merges legacy data into your account without replacing the
-              server database.
-            </div>
+          <div className="space-y-2">
+            <div>{t("settings.legacyDb.description")}</div>
             {legacyDbImportConfirmation.info && (
               <div className="space-y-1 text-sm text-slate-700 dark:text-neutral-200">
-                <div>Drawings: {legacyDbImportConfirmation.info.drawings}</div>
                 <div>
-                  Collections: {legacyDbImportConfirmation.info.collections}
+                  {t("settings.legacyDb.drawings", {
+                    count: legacyDbImportConfirmation.info.drawings,
+                  })}
                 </div>
                 <div>
-                  Legacy migration:{" "}
+                  {t("settings.legacyDb.collections", {
+                    count: legacyDbImportConfirmation.info.collections,
+                  })}
+                </div>
+                <div>
+                  {t("settings.legacyDb.legacyMigration")}{" "}
                   {legacyDbImportConfirmation.info.legacyLatestMigration ||
-                    "Unknown"}
+                    t("common.unknown")}
                 </div>
                 <div>
-                  Current migration:{" "}
+                  {t("settings.legacyDb.currentMigration")}{" "}
                   {legacyDbImportConfirmation.info.currentLatestMigration ||
-                    "Unknown"}
+                    t("common.unknown")}
                 </div>
               </div>
             )}
           </div>
         }
-        confirmText="Merge import"
-        cancelText="Cancel"
+        confirmText={t("settings.legacyDb.confirm")}
+        cancelText={t("common.cancel")}
         onConfirm={async () => {
           const file = legacyDbImportConfirmation.file;
           if (!file) return;
@@ -141,10 +150,15 @@ export const SettingsConfirmModals = ({
             });
             setImportSuccess({
               isOpen: true,
-              message: `Legacy database imported. Collections: +${response.data.collections.created} / ~${response.data.collections.updated}. Drawings: +${response.data.drawings.created} / ~${response.data.drawings.updated}.`,
+              message: t("settings.legacyDb.imported", {
+                collectionsCreated: response.data.collections.created,
+                collectionsUpdated: response.data.collections.updated,
+                drawingsCreated: response.data.drawings.created,
+                drawingsUpdated: response.data.drawings.updated,
+              }),
             });
           } catch (err: unknown) {
-            let message = "Failed to import legacy database.";
+            let message = t("settings.errors.importLegacyDb");
             if (api.isAxiosError(err)) {
               message =
                 err.response?.data?.message ||
@@ -164,19 +178,20 @@ export const SettingsConfirmModals = ({
       />
       <ConfirmModal
         isOpen={importError.isOpen}
-        title="Import failed"
+        title={t("settings.importFailed")}
         message={importError.message}
-        confirmText="OK"
+        confirmText={t("common.ok")}
         showCancel={false}
         isDangerous={false}
+        variant="error"
         onConfirm={() => setImportError({ isOpen: false, message: "" })}
         onCancel={() => setImportError({ isOpen: false, message: "" })}
       />
       <ConfirmModal
         isOpen={importSuccess.isOpen}
-        title="Import successful"
+        title={t("settings.importSuccessful")}
         message={importSuccess.message}
-        confirmText="OK"
+        confirmText={t("common.ok")}
         showCancel={false}
         isDangerous={false}
         variant="success"
@@ -187,26 +202,27 @@ export const SettingsConfirmModals = ({
         isOpen={authToggleConfirm.isOpen}
         title={
           authToggleConfirm.nextEnabled
-            ? "Enable authentication?"
-            : "Disable authentication?"
+            ? t("settings.authToggle.enableTitle")
+            : t("settings.authToggle.disableTitle")
         }
         message={
           authToggleConfirm.nextEnabled ? (
-            "This will require users to sign in. You will be prompted to set up an admin account immediately."
+            t("settings.authToggle.enableMessage")
           ) : (
-            <div className="space-y-2 text-left">
-              <div>
-                This will turn off authentication for the entire instance.
-              </div>
+            <div className="space-y-2">
+              <div>{t("settings.authToggle.disableMessage")}</div>
               <div className="font-semibold text-rose-700 dark:text-rose-300">
-                Recommendation: keep authentication enabled unless this instance
-                is fully private.
+                {t("settings.authToggle.recommendation")}
               </div>
             </div>
           )
         }
-        confirmText={authToggleConfirm.nextEnabled ? "Enable" : "Continue"}
-        cancelText="Cancel"
+        confirmText={
+          authToggleConfirm.nextEnabled
+            ? t("settings.enable")
+            : t("common.continue")
+        }
+        cancelText={t("common.cancel")}
         isDangerous={!authToggleConfirm.nextEnabled}
         onConfirm={async () => {
           const nextEnabled = authToggleConfirm.nextEnabled;
@@ -224,21 +240,10 @@ export const SettingsConfirmModals = ({
       />
       <ConfirmModal
         isOpen={authDisableFinalConfirmOpen}
-        title="Final warning: disable authentication?"
-        message={
-          <div className="space-y-2 text-left">
-            <div>
-              With authentication off, any user who can access this URL can view
-              and modify all drawings and settings. They can also turn
-              authentication back on and lock you out.
-            </div>
-            <div className="font-semibold text-rose-700 dark:text-rose-300">
-              This is only safe on a trusted private network.
-            </div>
-          </div>
-        }
-        confirmText="Disable Authentication"
-        cancelText="Keep Enabled (Recommended)"
+        title={t("settings.authFinal.title")}
+        message={t("settings.authFinal.message")}
+        confirmText={t("authSetup.disable")}
+        cancelText={t("settings.authFinal.keepEnabled")}
         isDangerous
         onConfirm={async () => {
           setAuthDisableFinalConfirmOpen(false);
@@ -248,7 +253,7 @@ export const SettingsConfirmModals = ({
       />
       <ConfirmModal
         isOpen={backupImportConfirmation.isOpen}
-        title="Import backup?"
+        title={t("settings.backup.confirmTitle")}
         message={
           <div className="space-y-3 text-left">
             <p>
@@ -285,7 +290,7 @@ export const SettingsConfirmModals = ({
           </div>
         }
         confirmText="Start Import"
-        cancelText="Cancel"
+        cancelText={t("common.cancel")}
         isDangerous={false}
         onConfirm={() => {
           const file = backupImportConfirmation.file;
@@ -305,9 +310,9 @@ export const SettingsConfirmModals = ({
       />
       <ConfirmModal
         isOpen={backupImportSuccess}
-        title="Backup Imported"
-        message="Backup imported successfully."
-        confirmText="OK"
+        title={t("settings.backup.importedTitle")}
+        message={t("settings.backup.importedMessage")}
+        confirmText={t("common.ok")}
         showCancel={false}
         isDangerous={false}
         variant="success"
@@ -316,18 +321,21 @@ export const SettingsConfirmModals = ({
       />
       <ConfirmModal
         isOpen={backupExportDialog.isOpen}
-        title={
-          backupExportDialog.recovered
-            ? "Recovery Copy Exported"
-            : "Backup Export Failed"
-        }
+        title={t(backupExportDialog.titleKey)}
         message={backupExportDialog.message}
         confirmText={
-          backupExportDialog.canRecover ? "Export Recovery Copy" : "OK"
+          backupExportDialog.canRecover
+            ? t("settings.backup.exportRecovery")
+            : t("common.ok")
         }
-        cancelText="Cancel"
+        cancelText={t("common.cancel")}
         showCancel={backupExportDialog.canRecover}
         isDangerous={false}
+        variant={
+          backupExportDialog.titleKey === "settings.backup.exportFailedTitle"
+            ? "error"
+            : "warning"
+        }
         onConfirm={
           backupExportDialog.canRecover
             ? exportRecoveryCopy
@@ -337,12 +345,13 @@ export const SettingsConfirmModals = ({
       />
       <ConfirmModal
         isOpen={backupImportError.isOpen}
-        title="Backup Import Failed"
+        title={t("settings.backup.failedTitle")}
         message={backupImportError.message}
-        confirmText="OK"
+        confirmText={t("common.ok")}
         cancelText=""
         showCancel={false}
         isDangerous={false}
+        variant="error"
         onConfirm={() => setBackupImportError({ isOpen: false, message: "" })}
         onCancel={() => setBackupImportError({ isOpen: false, message: "" })}
       />

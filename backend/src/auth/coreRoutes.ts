@@ -23,6 +23,11 @@ import {
   getBootstrapRequired,
   upsertAuthModeState,
 } from "./coreRouteHelpers";
+import {
+  clearOidcIdTokenCookie,
+  readOidcIdToken,
+  setOidcIdTokenCookie,
+} from "./cookies";
 import { canUseLocalPasswordFlows } from "./localPassword";
 import { authModeEnablesAuth } from "../config";
 type RegisterCoreRoutesDeps = {
@@ -106,7 +111,7 @@ type RegisterCoreRoutesDeps = {
     res: Response,
     accessToken: string,
   ) => void;
-  clearAuthCookies: (req: Request, res: Response) => void;
+  endSession: (req: Request, res: Response) => Promise<{ oidc: boolean }>;
   readRefreshTokenFromRequest: (req: Request) => string | null;
 };
 class HttpError extends Error {
@@ -138,7 +143,7 @@ export const registerCoreRoutes = (deps: RegisterCoreRoutesDeps) => {
     clearAuthEnabledCache,
     setAuthCookies,
     setAccessTokenCookie,
-    clearAuthCookies,
+    endSession,
     readRefreshTokenFromRequest,
   } = deps;
   const getUserTrashCollectionId = (userId: string): string =>
@@ -319,6 +324,7 @@ export const registerCoreRoutes = (deps: RegisterCoreRoutesDeps) => {
             user.email,
           );
           setAuthCookies(req, res, { accessToken, refreshToken });
+          clearOidcIdTokenCookie(req, res);
           if (config.enableRefreshTokenRotation) {
             const expiresAt = getRefreshTokenExpiresAt();
             await prisma.refreshToken.create({
@@ -404,6 +410,7 @@ export const registerCoreRoutes = (deps: RegisterCoreRoutesDeps) => {
           user.email,
         );
         setAuthCookies(req, res, { accessToken, refreshToken });
+        clearOidcIdTokenCookie(req, res);
         if (config.enableRefreshTokenRotation) {
           const expiresAt = getRefreshTokenExpiresAt();
           try {
@@ -536,6 +543,7 @@ export const registerCoreRoutes = (deps: RegisterCoreRoutesDeps) => {
           user.email,
         );
         setAuthCookies(req, res, { accessToken, refreshToken });
+        clearOidcIdTokenCookie(req, res);
         if (config.enableRefreshTokenRotation) {
           const expiresAt = getRefreshTokenExpiresAt();
           try {
@@ -663,6 +671,8 @@ export const registerCoreRoutes = (deps: RegisterCoreRoutesDeps) => {
               accessToken,
               refreshToken: newRefreshToken,
             });
+            const idToken = readOidcIdToken(req);
+            if (idToken) setOidcIdTokenCookie(req, res, idToken);
             return res.json({ ok: true });
           } catch (error) {
             if (error instanceof HttpError) {
@@ -723,14 +733,8 @@ export const registerCoreRoutes = (deps: RegisterCoreRoutesDeps) => {
     try {
       if (!(await ensureAuthEnabled(res))) return;
       if (!requireCsrf(req, res)) return;
-      clearAuthCookies(req, res);
-      if (config.enableRefreshTokenRotation && req.user?.id) {
-        await prisma.refreshToken.updateMany({
-          where: { userId: req.user.id, revoked: false },
-          data: { revoked: true },
-        });
-      }
-      return res.json({ ok: true });
+      const { oidc } = await endSession(req, res);
+      return res.json({ ok: true, oidcLogout: config.oidc.enabled && oidc });
     } catch (error) {
       console.error("Logout error:", error);
       return res

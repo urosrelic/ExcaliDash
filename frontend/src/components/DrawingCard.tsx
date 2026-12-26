@@ -1,7 +1,8 @@
 import React, { memo, useState, useEffect, useCallback } from "react";
-import { PenTool, Check, Clock } from "lucide-react";
+import { PenTool, Check, Clock, Pencil } from "lucide-react";
 import type { DrawingSummary, Collection } from "../types";
-import { formatDistanceToNow } from "date-fns";
+import { useLocale } from "../context/useLocale";
+import { formatDateTime, formatRelativeTime } from "../i18n/format";
 import clsx from "clsx";
 import { StorageManageModal } from "./StorageManageModal";
 import { CollectionPicker } from "./drawing-card/CollectionPicker";
@@ -25,6 +26,7 @@ interface DrawingCardProps {
   onRename: (id: string, name: string) => void;
   onDelete: (id: string) => void;
   onHide?: (id: string) => void;
+  onUnhide?: (id: string) => void;
   onMoveToCollection: (id: string, collectionId: string | null) => void;
   onDuplicate: (id: string) => void;
   onClick: (drawing: DrawingSummary, e: React.MouseEvent) => void;
@@ -45,6 +47,7 @@ export const DrawingCard = memo(function DrawingCard({
   onRename,
   onDelete,
   onHide,
+  onUnhide,
   onMoveToCollection,
   onDuplicate,
   onClick,
@@ -68,6 +71,7 @@ export const DrawingCard = memo(function DrawingCard({
   const [isExporting, setIsExporting] = useState(false);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
+  const { locale, t } = useLocale();
   const { previewContainerRef, isNearViewport, hasBeenNearViewport } =
     usePreviewVisibility(hasCachedDrawingPreview(drawing.id));
   const { previewSvg, buildExportDrawing } = useDrawingPreview(
@@ -101,12 +105,12 @@ export const DrawingCard = memo(function DrawingCard({
       await exportDrawingToFile(data);
     } catch (error) {
       console.error("Failed to export drawing", error);
-      setExportError("Failed to export drawing. Please try again.");
+      setExportError(t("drawing.errors.exportFailed"));
       setTimeout(() => setExportError(null), 3000);
     } finally {
       setIsExporting(false);
     }
-  }, [buildExportDrawing]);
+  }, [buildExportDrawing, t]);
 
   const handleExportPdf = useCallback(async () => {
     try {
@@ -191,14 +195,14 @@ export const DrawingCard = memo(function DrawingCard({
         }}
         onDragEnd={onDragEnd}
         className={clsx(
-          "drawing-card group relative flex flex-col bg-white dark:bg-neutral-900 rounded-2xl border-2 transition-all duration-200 ease-out",
-          !isTrash &&
-            "hover:-translate-y-1 hover:shadow-[3px_3px_0px_0px_rgba(30,41,59,0.9)] dark:hover:shadow-[3px_3px_0px_0px_rgba(255,255,255,0.18)]",
-          isTrash &&
-            "shadow-[1.5px_1.5px_0px_0px_rgba(30,41,59,0.9)] dark:shadow-[1.5px_1.5px_0px_0px_rgba(255,255,255,0.15)] opacity-80 grayscale-[0.5]",
+          "drawing-card group relative flex flex-col rounded-2xl border-2 bg-white transition-all duration-200 ease-out dark:bg-neutral-900",
+          !isTrash && "hover:-translate-y-1",
+          drawing.hidden && "opacity-60",
+          isTrash && "opacity-80 grayscale-[0.5]",
           isSelected
-            ? "border-indigo-600 dark:border-indigo-400 shadow-[3px_3px_0px_0px_rgba(79,70,229,0.9)] dark:shadow-[3px_3px_0px_0px_rgba(129,140,248,0.55)]"
-            : "border-slate-800 dark:border-neutral-700 shadow-[1.5px_1.5px_0px_0px_rgba(30,41,59,0.9)] dark:shadow-[1.5px_1.5px_0px_0px_rgba(255,255,255,0.15)]",
+            ? "border-indigo-600 shadow-accent dark:border-indigo-400"
+            : "border-slate-800 shadow-hard-sm dark:border-neutral-600",
+          !isTrash && !isSelected && "hover:shadow-hard",
         )}
       >
         <div
@@ -212,12 +216,14 @@ export const DrawingCard = memo(function DrawingCard({
             }}
             data-testid={`select-drawing-${drawing.id}`}
             aria-pressed={isSelected}
-            aria-label={`${isSelected ? "Deselect" : "Select"} ${drawing.name}`}
+            aria-label={t(isSelected ? "drawing.deselect" : "drawing.select", {
+              name: drawing.name,
+            })}
             className={clsx(
-              "w-6 h-6 rounded-full border-2 flex items-center justify-center transition-all duration-200 shadow-sm",
+              "w-6 h-6 rounded-full border-2 flex items-center justify-center transition-all duration-200",
               isSelected
                 ? "bg-indigo-600 dark:bg-indigo-500 border-slate-800 dark:border-indigo-300/60 text-white scale-110"
-                : "bg-white/90 dark:bg-neutral-800/90 backdrop-blur-sm border-slate-300 dark:border-neutral-600 hover:border-slate-800 dark:hover:border-neutral-400",
+                : "bg-white dark:bg-neutral-800 border-slate-800 dark:border-neutral-500 hover:bg-indigo-50 dark:hover:bg-neutral-700",
             )}
           >
             {isSelected && <Check size={14} strokeWidth={3} />}
@@ -229,7 +235,9 @@ export const DrawingCard = memo(function DrawingCard({
           onClick={(e) => !isTrash && onClick(drawing, e)}
           role={isTrash ? undefined : "button"}
           tabIndex={isTrash ? undefined : 0}
-          aria-label={isTrash ? undefined : `Open ${drawing.name}`}
+          aria-label={
+            isTrash ? undefined : t("drawing.open", { name: drawing.name })
+          }
           onKeyDown={(e) => {
             if (e.key === "Enter" || e.key === " ") {
               e.preventDefault();
@@ -237,9 +245,11 @@ export const DrawingCard = memo(function DrawingCard({
             }
           }}
           className={clsx(
-            "aspect-[16/10] [content-visibility:auto] [contain-intrinsic-size:auto_0px] bg-slate-50 dark:bg-neutral-800/30 relative overflow-hidden flex items-center justify-center border-b-2 border-slate-800 dark:border-neutral-700 rounded-t-xl transition-colors",
-            !isTrash &&
-              "cursor-pointer group-hover:bg-neutral-100/10 dark:group-hover:bg-neutral-850 active:opacity-70",
+            "aspect-[16/10] [content-visibility:auto] [contain-intrinsic-size:auto_0px] bg-slate-50 dark:bg-neutral-800/40 relative overflow-hidden flex items-center justify-center border-b-2 rounded-t-[14px] transition-colors",
+            isSelected
+              ? "border-indigo-600 dark:border-indigo-400"
+              : "border-slate-800 dark:border-neutral-600",
+            !isTrash && "cursor-pointer active:opacity-70",
             isTrash && "cursor-default",
           )}
         >
@@ -253,7 +263,7 @@ export const DrawingCard = memo(function DrawingCard({
               dangerouslySetInnerHTML={{ __html: previewSvg }}
             />
           ) : isNearViewport ? (
-            <div className="w-16 h-16 sm:w-20 sm:h-20 lg:w-24 lg:h-24 bg-white dark:bg-neutral-900 rounded-2xl shadow-sm flex items-center justify-center text-neutral-300 dark:text-neutral-400 border border-neutral-100 dark:border-neutral-800 transform group-hover:scale-105 group-hover:rotate-1 transition-all duration-500">
+            <div className="w-16 h-16 sm:w-20 sm:h-20 lg:w-24 lg:h-24 bg-white dark:bg-neutral-900 rounded-2xl flex items-center justify-center text-slate-400 dark:text-neutral-400 border-2 border-slate-200 dark:border-neutral-700 transform group-hover:scale-105 group-hover:rotate-1 transition-all duration-500">
               <PenTool
                 size={32}
                 strokeWidth={1.5}
@@ -263,7 +273,7 @@ export const DrawingCard = memo(function DrawingCard({
           ) : null}
         </div>
 
-        <div className="px-4 pt-3.5 pb-3 bg-white dark:bg-neutral-900 rounded-b-2xl relative z-10 flex-1 flex flex-col justify-between gap-2.5">
+        <div className="px-4 pt-3.5 pb-3 bg-white dark:bg-neutral-900 rounded-b-[14px] relative z-10 flex-1 flex flex-col justify-between gap-2.5">
           <div>
             {isRenaming ? (
               <div
@@ -272,32 +282,51 @@ export const DrawingCard = memo(function DrawingCard({
                 onMouseDown={(e) => e.stopPropagation()}
               >
                 <InlineEditInput
-                  aria-label="Drawing name"
+                  aria-label={t("drawing.name")}
                   value={newName}
                   onChange={(e) => setNewName(e.target.value)}
                   onCommit={handleRenameCommit}
                   onCancel={handleRenameCancel}
                   onDragStart={(e) => e.stopPropagation()}
                   onMouseDown={(e) => e.stopPropagation()}
-                  className="w-full px-2 py-1 -ml-2 text-sm sm:text-base font-semibold text-slate-900 dark:text-white border-2 border-slate-800 dark:border-neutral-600 rounded-lg focus:outline-none shadow-[1.5px_1.5px_0px_0px_rgba(30,41,59,0.9)] dark:shadow-[1.5px_1.5px_0px_0px_rgba(255,255,255,0.18)] bg-white dark:bg-neutral-800"
+                  className="ui-input -ml-2 h-8 w-[calc(100%+1rem)] rounded-lg px-2 font-bold sm:text-base"
                 />
               </div>
             ) : (
-              <h3
-                className="text-sm sm:text-base font-bold text-slate-800 dark:text-neutral-100 truncate cursor-text select-none group-hover:text-neutral-900 dark:group-hover:text-white transition-colors"
-                title={drawing.name}
-                onDoubleClick={(e) => {
-                  e.stopPropagation();
-                  const canRename =
-                    !isTrash &&
-                    (!isShared ||
-                      drawing.accessLevel === "edit" ||
-                      drawing.accessLevel === "owner");
-                  if (canRename) startRename();
-                }}
-              >
-                {drawing.name}
-              </h3>
+              <div className="flex items-center justify-between gap-1.5">
+                <h3
+                  className="min-w-0 flex-1 text-sm sm:text-base font-bold text-slate-800 dark:text-neutral-100 truncate cursor-text select-none group-hover:text-neutral-900 dark:group-hover:text-white transition-colors"
+                  title={drawing.name}
+                  onDoubleClick={(e) => {
+                    e.stopPropagation();
+                    const canRename =
+                      !isTrash &&
+                      (!isShared ||
+                        drawing.accessLevel === "edit" ||
+                        drawing.accessLevel === "owner");
+                    if (canRename) startRename();
+                  }}
+                >
+                  {drawing.name}
+                </h3>
+                {!isTrash &&
+                  (!isShared ||
+                    drawing.accessLevel === "edit" ||
+                    drawing.accessLevel === "owner") && (
+                    <button
+                      type="button"
+                      aria-label={t("drawing.rename", { name: drawing.name })}
+                      title={t("drawing.rename", { name: drawing.name })}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        startRename();
+                      }}
+                      className="ui-ghost-button -my-1 -mr-2 h-7 w-7 rounded-lg"
+                    >
+                      <Pencil size={13} aria-hidden="true" />
+                    </button>
+                  )}
+              </div>
             )}
           </div>
 
@@ -305,11 +334,11 @@ export const DrawingCard = memo(function DrawingCard({
             <div className="flex items-center justify-between gap-2">
               <p
                 className="min-w-0 truncate text-[11px] font-medium text-slate-500 dark:text-neutral-400 flex items-center gap-1.5"
-                title={new Date(drawing.updatedAt).toLocaleString()}
+                title={formatDateTime(drawing.updatedAt, locale)}
               >
                 <Clock size={11} className="shrink-0" />
                 <span className="truncate">
-                  {formatDistanceToNow(drawing.updatedAt, { addSuffix: true })}
+                  {formatRelativeTime(drawing.updatedAt, locale)}
                 </span>
               </p>
 
@@ -352,6 +381,7 @@ export const DrawingCard = memo(function DrawingCard({
           onDuplicate={onDuplicate}
           onDelete={onDelete}
           onHide={onHide}
+          onUnhide={onUnhide}
           onManageStorage={() => {
             setShowStorageModal(true);
             setContextMenu(null);

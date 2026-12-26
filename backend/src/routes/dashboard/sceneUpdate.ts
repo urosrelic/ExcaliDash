@@ -1,3 +1,4 @@
+import { randomInt } from "crypto";
 import { storedFileFilter } from "../../drawingFileStore";
 import { Prisma, PrismaClient } from "../../generated/client";
 import { encodeSnapshotFieldAsync } from "../../snapshots/snapshotCodec";
@@ -32,6 +33,72 @@ const mergeFilesUnion = (
     merged[fileId] = entry;
   }
   return merged;
+};
+
+const BOARD_DEFAULT_STYLE_KEY = "defaultElementStyle";
+
+const parseAppStateRecord = (raw: string): Record<string, unknown> | null => {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+};
+
+// The board's default style for new shapes changes only through a save that
+// names it. Editor tabs opened before it was set, older frontends and API
+// clients sending a fresh appState all omit the key, so an omitted key keeps
+// the stored value and an explicit null clears it. `keepCurrent` ignores the
+// incoming value entirely (history restore: rolling back the scene must not
+// roll back a board setting, just as it keeps the board's name).
+export const carryBoardDefaultElementStyle = (
+  currentAppState: string,
+  incomingAppState: string,
+  { keepCurrent = false }: { keepCurrent?: boolean } = {},
+): string => {
+  const incoming = parseAppStateRecord(incomingAppState);
+  if (!incoming) return incomingAppState;
+  const next = { ...incoming };
+  if (keepCurrent || !(BOARD_DEFAULT_STYLE_KEY in incoming)) {
+    const stored =
+      parseAppStateRecord(currentAppState)?.[BOARD_DEFAULT_STYLE_KEY];
+    if (stored !== undefined && stored !== null) {
+      next[BOARD_DEFAULT_STYLE_KEY] = stored;
+    } else if (BOARD_DEFAULT_STYLE_KEY in incoming) {
+      delete next[BOARD_DEFAULT_STYLE_KEY];
+    } else {
+      return incomingAppState;
+    }
+  } else if (incoming[BOARD_DEFAULT_STYLE_KEY] === null) {
+    delete next[BOARD_DEFAULT_STYLE_KEY];
+  } else {
+    return incomingAppState;
+  }
+  return JSON.stringify(next);
+};
+
+const contentOf = (entry: unknown): unknown =>
+  (entry as { dataURL?: unknown } | null | undefined)?.dataURL;
+
+const leavesSceneContentUnchanged = (
+  current: Pick<DrawingRow, "elements" | "files">,
+  mutation: SceneMutation,
+  parseJsonField: ApplySceneUpdateArgs["parseJsonField"],
+): boolean => {
+  const { elements, files } = mutation.data;
+  if (elements !== undefined && elements !== current.elements) return false;
+  if (files !== undefined && files !== current.files) return false;
+  const incoming = Object.entries(mutation.incomingFiles ?? {});
+  if (incoming.length === 0) return true;
+  const existing = parseJsonField<Record<string, unknown>>(current.files, {});
+  return incoming.every(([fileId, entry]) => {
+    const stored = existing[fileId];
+    if (stored === undefined) return false;
+    return isBlankFileEntry(entry) || contentOf(entry) === contentOf(stored);
+  });
 };
 
 // Live (non-deleted) element count per drawing at a committed version, so
@@ -110,10 +177,47 @@ type CurrentScene = Pick<
 type ResultRow = Pick<DrawingRow, "id" | "version" | "updatedAt"> &
   Partial<DrawingRow>;
 
+type SceneElement = {
+  id?: unknown;
+  version?: unknown;
+  isDeleted?: unknown;
+};
+
+export const buildRestoredElements = (
+  restored: SceneElement[],
+  current: SceneElement[],
+): SceneElement[] => {
+  const version =
+    [...restored, ...current].reduce(
+      (highest, element) =>
+        typeof element?.version === "number" && element.version > highest
+          ? element.version
+          : highest,
+      0,
+    ) + 1;
+  const updated = Date.now();
+  const supersede = (element: SceneElement) => ({
+    ...element,
+    version,
+    versionNonce: randomInt(2 ** 31),
+    updated,
+  });
+  const restoredIds = new Set(restored.map((element) => element?.id));
+  return [
+    ...restored.map(supersede),
+    ...current
+      .filter(
+        (element) =>
+          typeof element?.id === "string" && !restoredIds.has(element.id),
+      )
+      .map((element) => ({ ...supersede(element), isDeleted: true })),
+  ];
+};
+
 type SceneMutation = {
   // Prisma update fields to write (elements/appState/preview/name/collection…),
-  // WITHOUT `version` (owned here). Saves pass files through incomingFiles for
-  // union merging; history restores may replace files explicitly in data.
+  // WITHOUT `version` (owned here). Saves and history restores pass files
+  // through incomingFiles for union merging.
   data: Prisma.DrawingUpdateInput;
   // Already-processed (interned/sanitized) files to union-merge into the
   // authoritative current files. `undefined` leaves files untouched.
@@ -121,6 +225,8 @@ type SceneMutation = {
   // Interned/managed references must still have their bytes when the scene
   // commits. Storage cleanup may have reclaimed them since interning ran.
   requiredFileIds?: string[];
+  liveCount?: number;
+  previousLiveCount?: number;
 };
 
 type ApplySceneUpdateArgs = {
@@ -130,16 +236,13 @@ type ApplySceneUpdateArgs = {
   versionGuard: number | "optimistic";
   snapshotCompressionEnabled?: boolean;
   maxRetries?: number;
-  mutate: () => SceneMutation | Promise<SceneMutation>;
+  // Receives the committed scene the guarded write is based on.
+  mutate: (current: CurrentScene) => SceneMutation | Promise<SceneMutation>;
   resultSelect?: Prisma.DrawingSelect;
   // Autosave coalescing. Without it (history restore, imports) every update
   // snapshots the previous state.
-  snapshotCoalescing?: {
-    minIntervalMs: number;
-    // Live elements in the incoming scene; undefined when elements are not
-    // being replaced (files/appState-only saves).
-    incomingLiveCount?: number;
-  };
+  skipUnchangedSnapshot?: boolean;
+  snapshotCoalescing?: { minIntervalMs: number };
 };
 
 type ApplySceneUpdateResult = {
@@ -147,6 +250,35 @@ type ApplySceneUpdateResult = {
   revertVersion: number;
   // Committed scene fields, including those the transaction left unchanged.
   scene: Omit<CurrentScene, "version">;
+  previous: CurrentScene;
+  liveCount?: number;
+};
+
+const findRecentSnapshot = (
+  tx: Prisma.TransactionClient,
+  drawingId: string,
+  minIntervalMs: number,
+) => {
+  const now = Date.now();
+  return tx.drawingSnapshot.findFirst({
+    where: {
+      drawingId,
+      createdAt: { gte: new Date(now - minIntervalMs), lte: new Date(now) },
+    },
+    select: { id: true },
+  });
+};
+
+const encodeScene = async (
+  scene: CurrentScene,
+  compress: boolean,
+): Promise<Omit<CurrentScene, "version">> => {
+  const [elements, appState, files] = await Promise.all([
+    encodeSnapshotFieldAsync(scene.elements, compress),
+    encodeSnapshotFieldAsync(scene.appState, compress),
+    encodeSnapshotFieldAsync(scene.files, compress),
+  ]);
+  return { elements, appState, files };
 };
 
 export const applySceneUpdateTx = async (
@@ -161,6 +293,7 @@ export const applySceneUpdateTx = async (
     mutate,
     maxRetries = 0,
     resultSelect,
+    skipUnchangedSnapshot = false,
     snapshotCoalescing,
   } = args;
 
@@ -185,7 +318,7 @@ export const applySceneUpdateTx = async (
           throw versionConflictError;
         }
 
-        const mutation = await mutate();
+        const mutation = await mutate(current);
 
         if (mutation.requiredFileIds?.length) {
           const requiredIds = new Set(mutation.requiredFileIds);
@@ -207,53 +340,34 @@ export const applySceneUpdateTx = async (
         // database by gigabytes per editing hour, so ordinary saves reuse a
         // snapshot younger than the interval. Saves that remove many live
         // elements still snapshot, so an accidental wipe stays restorable.
-        let takeSnapshot = true;
-        if (snapshotCoalescing && snapshotCoalescing.minIntervalMs > 0) {
-          const now = Date.now();
-          const recentSnapshot = await tx.drawingSnapshot.findFirst({
-            where: {
-              drawingId,
-              createdAt: {
-                gte: new Date(now - snapshotCoalescing.minIntervalMs),
-                lte: new Date(now),
-              },
-            },
-            select: { id: true },
-          });
-          if (recentSnapshot) {
-            const incoming = snapshotCoalescing.incomingLiveCount;
-            takeSnapshot =
-              incoming !== undefined &&
-              incoming <
-                storedLiveCount(drawingId, current.version, current.elements) *
-                  MIN_LIVE_ELEMENT_RATIO;
+        let snapshot: ReturnType<typeof encodeScene> | null = null;
+        if (
+          !skipUnchangedSnapshot ||
+          !leavesSceneContentUnchanged(current, mutation, parseJsonField)
+        ) {
+          const recentSnapshot =
+            snapshotCoalescing && snapshotCoalescing.minIntervalMs > 0
+              ? await findRecentSnapshot(
+                  tx,
+                  drawingId,
+                  snapshotCoalescing.minIntervalMs,
+                )
+              : null;
+          if (
+            !recentSnapshot ||
+            (mutation.liveCount !== undefined &&
+              mutation.liveCount <
+                (mutation.previousLiveCount ??
+                  storedLiveCount(
+                    drawingId,
+                    current.version,
+                    current.elements,
+                  )) *
+                  MIN_LIVE_ELEMENT_RATIO)
+          ) {
+            snapshot = encodeScene(current, snapshotCompressionEnabled);
+            snapshot.catch(() => undefined);
           }
-        }
-
-        if (takeSnapshot) {
-          // Compress on the libuv pool: synchronous brotli of a large scene
-          // blocked every other request for hundreds of milliseconds per save.
-          const [snapElements, snapAppState, snapFiles] = await Promise.all([
-            encodeSnapshotFieldAsync(
-              current.elements,
-              snapshotCompressionEnabled,
-            ),
-            encodeSnapshotFieldAsync(
-              current.appState,
-              snapshotCompressionEnabled,
-            ),
-            encodeSnapshotFieldAsync(current.files, snapshotCompressionEnabled),
-          ]);
-          await tx.drawingSnapshot.create({
-            select: { id: true },
-            data: {
-              drawingId,
-              version: current.version,
-              elements: snapElements,
-              appState: snapAppState,
-              files: snapFiles,
-            },
-          });
         }
 
         const writeData: Prisma.DrawingUpdateInput = {
@@ -285,6 +399,16 @@ export const applySceneUpdateTx = async (
         if (updateResult.count === 0) {
           throw versionConflictError;
         }
+        if (snapshot) {
+          await tx.drawingSnapshot.create({
+            select: { id: true },
+            data: {
+              drawingId,
+              version: current.version,
+              ...(await snapshot),
+            },
+          });
+        }
 
         const updated = (await tx.drawing.findFirst({
           where: { id: drawingId },
@@ -296,6 +420,8 @@ export const applySceneUpdateTx = async (
         return {
           drawing: updated,
           revertVersion: current.version,
+          previous: current,
+          liveCount: mutation.liveCount,
           scene: {
             elements:
               updated.elements ??
@@ -315,12 +441,8 @@ export const applySceneUpdateTx = async (
           },
         };
       });
-      if (snapshotCoalescing?.incomingLiveCount !== undefined) {
-        rememberLiveCount(
-          drawingId,
-          result.drawing.version,
-          snapshotCoalescing.incomingLiveCount,
-        );
+      if (snapshotCoalescing && result.liveCount !== undefined) {
+        rememberLiveCount(drawingId, result.drawing.version, result.liveCount);
       }
       return result;
     } catch (error) {

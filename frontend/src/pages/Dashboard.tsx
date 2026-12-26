@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState, useRef } from "react";
 import { Layout } from "../components/Layout";
 import { Loader2 } from "lucide-react";
 import { useNavigate, useSearchParams, useLocation } from "react-router-dom";
+import { AppToaster } from "../components/AppToaster";
 import { useDebounce } from "../hooks/useDebounce";
 import { ConfirmModal } from "../components/ConfirmModal";
 import { useUploadFiles } from "../context/UploadContext";
@@ -22,11 +23,13 @@ import { useDashboardCollectionActions } from "./dashboard/useDashboardCollectio
 import { useDashboardDrawingActions } from "./dashboard/useDashboardDrawingActions";
 import { useDashboardSelection } from "./dashboard/useDashboardSelection";
 import { useDashboardSort } from "./dashboard/useDashboardSort";
-import { displayFontFamily } from "../utils/displayFont";
-import { preloadEditor } from "../editorRoute";
+import { isSlowConnection, preloadEditor } from "../editorRoute";
 import { prefetchDrawing } from "../utils/drawingPrefetch";
+import { hasPendingPreviewFetches } from "../utils/previewSvg";
 import type { DrawingSummary } from "../types";
+import { useLocale } from "../context/useLocale";
 const PAGE_SIZE = 24;
+const EDITOR_PRELOAD_POLL_MS = 300;
 export const Dashboard: React.FC = () => {
   const { sessionGeneration } = useAuth();
   return <DashboardView key={sessionGeneration} />;
@@ -36,15 +39,7 @@ const DashboardView: React.FC = () => {
   const [searchParams] = useSearchParams();
   const location = useLocation();
   const navigate = useNavigate();
-  useEffect(() => {
-    const preload = () => void preloadEditor().catch(() => undefined);
-    if (typeof window.requestIdleCallback === "function") {
-      const handle = window.requestIdleCallback(preload);
-      return () => window.cancelIdleCallback(handle);
-    }
-    const handle = window.setTimeout(preload, 0);
-    return () => window.clearTimeout(handle);
-  }, []);
+  const { t } = useLocale();
   const selectedCollectionId = React.useMemo(() => {
     if (location.pathname === "/") return undefined;
     if (location.pathname === "/collections") {
@@ -57,6 +52,7 @@ const DashboardView: React.FC = () => {
   const [search, setSearch] = useState("");
   const debouncedSearch = useDebounce(search, 200);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [showHidden, setShowHidden] = useState(false);
   const [showBulkMoveMenu, setShowBulkMoveMenu] = useState(false);
   const [showSortMenu, setShowSortMenu] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -103,8 +99,27 @@ const DashboardView: React.FC = () => {
     sortField: sortConfig.field,
     sortDirection: sortConfig.direction,
     pageSize: PAGE_SIZE,
+    showHidden,
     onRefreshSuccess: resetSelection,
   });
+  useEffect(() => {
+    if (isLoading || isSlowConnection()) return;
+    let idle: number | null = null;
+    const poll = window.setInterval(() => {
+      if (hasPendingPreviewFetches()) return;
+      window.clearInterval(poll);
+      const preload = () => void preloadEditor().catch(() => undefined);
+      if (typeof window.requestIdleCallback === "function") {
+        idle = window.requestIdleCallback(preload);
+      } else {
+        preload();
+      }
+    }, EDITOR_PRELOAD_POLL_MS);
+    return () => {
+      window.clearInterval(poll);
+      if (idle !== null) window.cancelIdleCallback(idle);
+    };
+  }, [isLoading]);
   const [selectionView, setSelectionView] = useState(listKey);
   if (selectionView !== listKey) {
     setSelectionView(listKey);
@@ -196,6 +211,7 @@ const DashboardView: React.FC = () => {
     selectedIds,
     setSelectedIds,
     setTotalCount,
+    showHidden,
     uploadFiles,
     refreshDrawings,
     refreshCurrentDrawings,
@@ -208,13 +224,13 @@ const DashboardView: React.FC = () => {
     refreshData,
   });
   const viewTitle = React.useMemo(() => {
-    if (selectedCollectionId === undefined) return "All Drawings";
-    if (selectedCollectionId === null) return "Unorganized";
-    if (selectedCollectionId === "shared") return "Shared with me";
-    if (selectedCollectionId === "trash") return "Trash";
+    if (selectedCollectionId === undefined) return t("sidebar.allDrawings");
+    if (selectedCollectionId === null) return t("sidebar.unorganized");
+    if (selectedCollectionId === "shared") return t("sidebar.sharedWithMe");
+    if (selectedCollectionId === "trash") return t("sidebar.trash");
     const collection = collections.find((c) => c.id === selectedCollectionId);
-    return collection ? collection.name : "Collection";
-  }, [selectedCollectionId, collections]);
+    return collection ? collection.name : t("collection.fallbackName");
+  }, [selectedCollectionId, collections, t]);
   const visibleCollections = React.useMemo(
     () => collections.filter((c) => c.id !== "trash"),
     [collections],
@@ -230,12 +246,13 @@ const DashboardView: React.FC = () => {
       onDrop={actions.isSharedView ? undefined : actions.handleDrop}
     >
       {" "}
+      <AppToaster />
       <DragPreview preview={actions.dragPreviewDrawings} />{" "}
       {selection.isDragSelecting && selection.selectionBounds && (
         <DragOverlayPortal>
           {" "}
           <div
-            className="fixed z-50 pointer-events-none border-2 border-black dark:border-neutral-500 bg-neutral-500/20 shadow-[2px_2px_0px_0px_rgba(0,0,0,1)] dark:shadow-[2px_2px_0px_0px_rgba(255,255,255,0.2)]"
+            className="fixed z-50 pointer-events-none rounded-md border-2 border-indigo-600 bg-indigo-500/15 dark:border-indigo-400"
             style={{
               left: selection.selectionBounds.left,
               top: selection.selectionBounds.top,
@@ -245,13 +262,7 @@ const DashboardView: React.FC = () => {
           />{" "}
         </DragOverlayPortal>
       )}{" "}
-      <h1
-        className="text-3xl sm:text-5xl mb-6 sm:mb-8 text-slate-900 dark:text-white pl-1"
-        style={{ fontFamily: displayFontFamily }}
-      >
-        {" "}
-        {viewTitle}{" "}
-      </h1>{" "}
+      <h1 className="ui-page-title"> {viewTitle} </h1>{" "}
       <ViewerActionToast message={actions.viewerActionError} />{" "}
       <DashboardToolbar
         search={search}
@@ -269,11 +280,13 @@ const DashboardView: React.FC = () => {
         currentCollection={actions.currentCollection}
         showBulkMoveMenu={showBulkMoveMenu}
         selectedCount={selectedIds.size}
+        showHidden={showHidden}
         collections={collections}
         onSearchChange={changeSearch}
         onShowSortMenuChange={setShowSortMenu}
         onSortFieldChange={handleSortFieldChange}
         onSortDirectionToggle={handleSortDirectionToggle}
+        onShowHiddenChange={setShowHidden}
         onSelectAll={selection.handleSelectAll}
         onBulkDeleteClick={actions.handleBulkDeleteClick}
         onBulkDuplicate={actions.handleBulkDuplicate}
@@ -326,6 +339,7 @@ const DashboardView: React.FC = () => {
           onRename={actions.handleRenameDrawing}
           onDelete={actions.handleDeleteDrawing}
           onHide={actions.handleHideSharedDrawing}
+          onUnhide={actions.handleUnhideSharedDrawing}
           onDuplicate={actions.handleDuplicateDrawing}
           onMoveToCollection={actions.handleMoveToCollection}
           onClick={handleDrawingClick}
@@ -339,19 +353,19 @@ const DashboardView: React.FC = () => {
         >
           {" "}
           {isFetchingMore && (
-            <div className="flex items-center gap-2 text-indigo-600 font-bold animate-in fade-in slide-in-from-bottom-2">
+            <div className="flex items-center gap-2 font-bold text-indigo-600 dark:text-indigo-400 animate-in fade-in slide-in-from-bottom-2">
               {" "}
               <Loader2 size={24} className="animate-spin" />{" "}
-              <span>Loading more...</span>{" "}
+              <span>{t("dashboard.loadingMore")}</span>{" "}
             </div>
           )}{" "}
         </div>{" "}
       </div>{" "}
       <ConfirmModal
         isOpen={!!actions.drawingToDelete}
-        title="Delete Drawing"
-        message="Are you sure you want to permanently delete this drawing? This action cannot be undone."
-        confirmText="Delete Permanently"
+        title={t("dashboard.deleteDrawing.title")}
+        message={t("dashboard.deleteDrawing.message")}
+        confirmText={t("dashboard.deletePermanently")}
         onConfirm={() =>
           actions.drawingToDelete &&
           actions.executePermanentDelete(actions.drawingToDelete)
@@ -360,19 +374,22 @@ const DashboardView: React.FC = () => {
       />{" "}
       <ConfirmModal
         isOpen={actions.showBulkDeleteConfirm}
-        title="Delete Selected Drawings"
-        message={`Are you sure you want to permanently delete ${selectedIds.size} drawings? This action cannot be undone.`}
-        confirmText={`Delete ${selectedIds.size} Drawings`}
+        title={t("dashboard.bulkDelete.title")}
+        message={t("dashboard.bulkDelete.message", { count: selectedIds.size })}
+        confirmText={t("dashboard.bulkDelete.confirm", {
+          count: selectedIds.size,
+        })}
         onConfirm={actions.executeBulkPermanentDelete}
         onCancel={() => actions.setShowBulkDeleteConfirm(false)}
       />{" "}
       <ConfirmModal
         isOpen={actions.showImportError.isOpen}
-        title="Import Failed"
+        title={t("dashboard.importFailed")}
         message={actions.showImportError.message}
-        confirmText="OK"
+        confirmText={t("common.ok")}
         showCancel={false}
         isDangerous={false}
+        variant="error"
         onConfirm={() =>
           actions.setShowImportError({ isOpen: false, message: "" })
         }

@@ -1,5 +1,8 @@
 import express from "express";
-import { containsInsensitive } from "../../config/databaseUrl";
+import {
+  containsInsensitive,
+  isPostgresDatabase,
+} from "../../config/databaseUrl";
 import { Prisma, type Drawing } from "../../generated/client";
 import { matchesIfNoneMatch } from "../../server/ifNoneMatch";
 import {
@@ -34,9 +37,6 @@ export const registerDrawingListRoutes = (
     parseJsonField,
     getRequestPrincipal,
     respondWithAuthErrorIfPresent,
-    buildDrawingsCacheKey,
-    getCachedDrawingsBody,
-    cacheDrawingsResponse,
     MAX_PAGE_SIZE,
   } = context;
 
@@ -80,15 +80,12 @@ export const registerDrawingListRoutes = (
         where.name = containsInsensitive(searchTerm);
       }
 
-      let collectionFilterKey = "default";
       if (collectionId === "null") {
         where.collectionId = null;
-        collectionFilterKey = "null";
       } else if (collectionId) {
         const normalizedCollectionId = String(collectionId);
         if (normalizedCollectionId === "trash") {
           where.collectionId = { in: [trashCollectionId, "trash"] };
-          collectionFilterKey = "trash";
         } else {
           const collection = await prisma.collection.findFirst({
             where: {
@@ -112,7 +109,6 @@ export const registerDrawingListRoutes = (
           delete where.userId;
 
           where.collectionId = normalizedCollectionId;
-          collectionFilterKey = `id:${normalizedCollectionId}`;
         }
       } else {
         where.OR = [
@@ -140,23 +136,6 @@ export const registerDrawingListRoutes = (
 
       const parsedLimit = clampLimit(limit as string | undefined);
       const parsedOffset = clampOffset(offset as string | undefined);
-
-      const cacheKey =
-        buildDrawingsCacheKey({
-          userId: req.user.id,
-          searchTerm: searchTerm ?? "",
-          collectionFilter: collectionFilterKey,
-          includeData: shouldIncludeData,
-          sortField: parsedSortField,
-          sortDirection: parsedSortDirection,
-        }) + `:${parsedLimit}:${parsedOffset}`;
-
-      const cachedBody = getCachedDrawingsBody(cacheKey);
-      if (cachedBody) {
-        res.setHeader("X-Cache", "HIT");
-        res.setHeader("Content-Type", "application/json");
-        return res.send(cachedBody);
-      }
 
       // Previews are intentionally excluded from list responses; they are served
       // per-drawing from GET /drawings/:id/preview (ETag-cacheable).
@@ -215,17 +194,12 @@ export const registerDrawingListRoutes = (
         }));
       }
 
-      const finalResponse = {
+      return res.json({
         drawings: responsePayload,
         totalCount,
         limit: parsedLimit,
         offset: parsedOffset,
-      };
-
-      const body = cacheDrawingsResponse(cacheKey, finalResponse, req.user.id);
-      res.setHeader("X-Cache", "MISS");
-      res.setHeader("Content-Type", "application/json");
-      return res.send(body);
+      });
     }),
   );
 
@@ -290,7 +264,7 @@ export const registerDrawingListRoutes = (
     }),
   );
 
-  // Shared with me list (does not mix into /drawings cache semantics)
+  // Shared with me list (kept separate from /drawings)
   // Must be registered before `/drawings/:id` so it doesn't get treated as a drawing id.
   app.get(
     "/drawings/shared",
@@ -298,8 +272,18 @@ export const registerDrawingListRoutes = (
     asyncHandler(async (req, res) => {
       if (!req.user) return res.status(401).json({ error: "Unauthorized" });
 
-      const { search, includeData, limit, offset, sortField, sortDirection } =
-        req.query;
+      const {
+        search,
+        includeData,
+        includeHidden,
+        limit,
+        offset,
+        sortField,
+        sortDirection,
+      } = req.query;
+      const shouldIncludeHidden =
+        typeof includeHidden === "string" &&
+        (includeHidden.toLowerCase() === "true" || includeHidden === "1");
       const searchTerm =
         typeof search === "string" && search.trim().length > 0
           ? search.trim()
@@ -331,7 +315,8 @@ export const registerDrawingListRoutes = (
         JOIN "Drawing" d ON d."id" = p."drawingId"
         JOIN "User" u ON u."id" = d."userId"
         LEFT JOIN "Collection" c ON c."id" = d."collectionId"
-        WHERE p."granteeUserId" = ${userId} AND p."hidden" = false
+        WHERE p."granteeUserId" = ${userId}
+          ${shouldIncludeHidden ? Prisma.empty : Prisma.sql`AND p."hidden" = false`}
           AND d."userId" <> ${userId}
           AND (
             d."collectionId" IS NULL OR (
@@ -343,7 +328,7 @@ export const registerDrawingListRoutes = (
               )
             )
           )
-          ${searchTerm ? Prisma.sql`AND d."name" LIKE ${`%${searchTerm}%`}` : Prisma.empty}
+          ${searchTerm ? Prisma.sql`AND d."name" ${Prisma.raw(isPostgresDatabase() ? "ILIKE" : "LIKE")} ${`%${searchTerm}%`}` : Prisma.empty}
       `;
       const select = shouldIncludeData
         ? Prisma.sql`d.*`
@@ -354,31 +339,35 @@ export const registerDrawingListRoutes = (
       type SharedDrawing = Partial<Drawing> & {
         creatorName: string | null;
         permission: string;
+        hidden: boolean | number | bigint;
       };
       const [drawings, [count]] = await Promise.all([
         prisma.$queryRaw<SharedDrawing[]>`
-          SELECT ${select}, u."name" AS "creatorName", p."permission"
+          SELECT ${select}, u."name" AS "creatorName", p."permission", p."hidden"
           ${sharedDrawings}
           ORDER BY ${sortColumn} ${sortOrder}
           LIMIT ${parsedLimit} OFFSET ${parsedOffset}`,
         prisma.$queryRaw<{ count: bigint }[]>`
           SELECT COUNT(*) AS "count" ${sharedDrawings}`,
       ]);
-      const responsePayload = drawings.map(({ permission, ...drawing }) => {
-        const payload = {
-          ...drawing,
-          collectionId: null,
-          accessLevel: normalizeDrawingPermission(permission) ?? "view",
-        };
-        return shouldIncludeData
-          ? {
-              ...payload,
-              elements: parseJsonField(drawing.elements, []),
-              appState: parseJsonField(drawing.appState, {}),
-              files: parseJsonField(drawing.files, {}),
-            }
-          : payload;
-      });
+      const responsePayload = drawings.map(
+        ({ permission, hidden, ...drawing }) => {
+          const payload = {
+            ...drawing,
+            collectionId: null,
+            hidden: Boolean(hidden),
+            accessLevel: normalizeDrawingPermission(permission) ?? "view",
+          };
+          return shouldIncludeData
+            ? {
+                ...payload,
+                elements: parseJsonField(drawing.elements, []),
+                appState: parseJsonField(drawing.appState, {}),
+                files: parseJsonField(drawing.files, {}),
+              }
+            : payload;
+        },
+      );
 
       return res.json({
         drawings: responsePayload,

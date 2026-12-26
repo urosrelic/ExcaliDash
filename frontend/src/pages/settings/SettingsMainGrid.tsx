@@ -1,11 +1,11 @@
 import {
   Archive,
   CopyPlus,
+  PanelLeft,
   Languages,
   Loader2,
   Monitor,
   Moon,
-  PanelLeft,
   Sun,
   Zap,
   ZapOff,
@@ -14,12 +14,15 @@ import type * as api from "../../api";
 import { PlayfulSelect } from "../../components/PlayfulSelect";
 import { PlayfulSwitch } from "../../components/PlayfulSwitch";
 import { UpdateSettingsCard } from "./UpdateSettingsCard";
+import { DefaultElementStyleCard } from "./DefaultElementStyleCard";
+import type { DefaultElementStyle } from "../../utils/defaultElementStyle";
 import {
   SettingsCard,
   SettingsRow,
   settingsPrimaryButtonClass,
 } from "./SettingsRow";
 import { useLocale } from "../../context/useLocale";
+import { localeForLanguageCode, LOCALES, SUPPORTED_LOCALES } from "../../i18n";
 import {
   MIN_IMAGE_COMPRESSION_THRESHOLD_MB,
   MAX_IMAGE_COMPRESSION_THRESHOLD_MB,
@@ -66,6 +69,8 @@ type SettingsMainGridProps = {
   onCompactSidebarChange: (enabled: boolean) => void;
   appendDroppedDrawings: boolean;
   onAppendDroppedDrawingsChange: (enabled: boolean) => void;
+  defaultElementStyle: DefaultElementStyle | null;
+  onDefaultElementStyleChange: (style: DefaultElementStyle | null) => void;
   updateChannel: api.UpdateChannel;
   updateInfo: api.UpdateInfo | null;
   updateLoading: boolean;
@@ -91,6 +96,8 @@ export const SettingsMainGrid = ({
   onCompactSidebarChange,
   appendDroppedDrawings,
   onAppendDroppedDrawingsChange,
+  defaultElementStyle,
+  onDefaultElementStyleChange,
   updateChannel,
   updateInfo,
   updateLoading,
@@ -99,98 +106,123 @@ export const SettingsMainGrid = ({
   onCheckForUpdates,
 }: SettingsMainGridProps) => {
   const { language, setLanguage, t } = useLocale();
+  const selectedLocale = localeForLanguageCode(language);
 
   return (
     <SettingsCard>
       <SettingsRow
         icon={<Languages size={20} />}
-        tileClassName="border-black bg-emerald-400 text-black dark:border-neutral-700 dark:bg-emerald-400 dark:text-black"
+        tileClassName="bg-emerald-400"
         title={t("settings.language")}
       >
         <PlayfulSelect
           ariaLabel={t("settings.language")}
-          value={language}
+          value={
+            selectedLocale ? LOCALES[selectedLocale].languageCode : language
+          }
           onChange={setLanguage}
           align="right"
           portal
           options={[
-            { value: "en", label: "English" },
-            { value: "zh-CN", label: "简体中文" },
-            ...(language !== "en" && language !== "zh-CN"
-              ? [{ value: language, label: `${language} (editor language)` }]
+            ...SUPPORTED_LOCALES.map((locale) => ({
+              value: LOCALES[locale].languageCode,
+              label: LOCALES[locale].label,
+            })),
+            ...(!selectedLocale
+              ? [
+                  {
+                    value: language,
+                    label: t("settings.editorLanguage", { language }),
+                  },
+                ]
               : []),
           ]}
-          buttonClassName="h-10 min-w-[150px] px-3"
-          menuClassName="min-w-[170px]"
+          buttonClassName="sm:min-w-[150px]"
         />
       </SettingsRow>
 
       <SettingsRow
         icon={theme === "light" ? <Sun size={20} /> : <Moon size={20} />}
-        tileClassName="border-black bg-amber-400 text-black dark:border-neutral-700 dark:bg-amber-400 dark:text-black"
-        title="Appearance"
-        description={
-          themePreference === "system"
-            ? `Following your system (${theme})`
-            : undefined
-        }
+        tileClassName="bg-amber-400"
+        title={t("settings.appearance")}
       >
         <PlayfulSelect
-          ariaLabel="Theme"
+          ariaLabel={t("settings.theme")}
           value={themePreference}
           onChange={(value) =>
             onThemePreferenceChange(
               value === "light" || value === "dark" ? value : "system",
             )
           }
+          align="right"
+          portal
           options={[
-            { value: "light", label: "Light", icon: <Sun size={14} /> },
-            { value: "dark", label: "Dark", icon: <Moon size={14} /> },
-            { value: "system", label: "System", icon: <Monitor size={14} /> },
+            {
+              value: "light",
+              label: t("settings.theme.light"),
+              icon: <Sun size={14} />,
+            },
+            {
+              value: "dark",
+              label: t("settings.theme.dark"),
+              icon: <Moon size={14} />,
+            },
+            {
+              value: "system",
+              label: t("settings.theme.system"),
+              icon: <Monitor size={14} />,
+            },
           ]}
         />
       </SettingsRow>
 
       <SettingsRow
         icon={<PanelLeft size={20} />}
-        tileClassName="border-black bg-violet-400 text-black dark:border-neutral-700 dark:bg-violet-400 dark:text-black"
-        title="Compact sidebar"
-        description="Keep account actions in the avatar menu"
+        tileClassName="bg-violet-400"
+        title={t("settings.compactSidebar")}
+        description={t("settings.compactSidebarDescription")}
       >
         <PlayfulSwitch
           checked={compactSidebar}
           onChange={onCompactSidebarChange}
-          ariaLabel="Toggle compact sidebar"
+          ariaLabel={t("settings.toggleCompactSidebar")}
         />
       </SettingsRow>
 
       <SettingsRow
         icon={<CopyPlus size={20} />}
-        tileClassName="border-black bg-rose-400 text-black dark:border-neutral-700 dark:bg-rose-400 dark:text-black"
-        title="Append dropped drawings"
-        description="Add to the open drawing instead of replacing it."
+        tileClassName="bg-rose-400"
+        title={t("settings.appendDropped")}
+        description={t("settings.appendDroppedDescription")}
       >
         <PlayfulSwitch
           checked={appendDroppedDrawings}
           onChange={onAppendDroppedDrawingsChange}
-          ariaLabel="Toggle appending dropped drawings"
+          ariaLabel={t("settings.toggleAppendDropped")}
         />
       </SettingsRow>
 
+      <DefaultElementStyleCard
+        style={defaultElementStyle}
+        onChange={onDefaultElementStyleChange}
+      />
+
       <SettingsRow
         icon={imageCompression ? <Zap size={20} /> : <ZapOff size={20} />}
-        tileClassName="border-black bg-blue-400 text-black dark:border-neutral-700 dark:bg-blue-400 dark:text-black"
-        title="Optimized images"
+        tileClassName="bg-blue-400"
+        title={t("settings.optimizedImages")}
         description={
           imageCompression
-            ? `Compress images over ${imageCompressionThresholdMb} MB`
-            : "Original quality"
+            ? t("settings.compressImagesOver", {
+                size: imageCompressionThresholdMb,
+              })
+            : undefined
         }
       >
         <div className="flex items-center gap-3">
           <label className="flex items-center gap-2 text-xs font-bold text-slate-600 dark:text-neutral-300">
             <input
-              aria-label="Image compression threshold in MB"
+              aria-label={t("settings.compressionThreshold")}
               type="number"
               min={MIN_IMAGE_COMPRESSION_THRESHOLD_MB}
               max={MAX_IMAGE_COMPRESSION_THRESHOLD_MB}
@@ -211,22 +243,22 @@ export const SettingsMainGrid = ({
               onKeyDown={(event) => {
                 if (event.key === "Enter") event.currentTarget.blur();
               }}
-              className="ui-input w-24 text-sm tabular-nums disabled:opacity-50"
+              className="ui-input w-24 tabular-nums"
             />
-            <span>MB</span>
+            <span>{t("settings.megabytes")}</span>
           </label>
           <PlayfulSwitch
             checked={imageCompression}
             onChange={() => toggleImageCompression()}
-            ariaLabel="Toggle image optimization"
+            ariaLabel={t("settings.toggleImageOptimization")}
           />
         </div>
       </SettingsRow>
 
       <SettingsRow
         icon={<Archive size={20} />}
-        tileClassName="border-black bg-indigo-400 text-black dark:border-neutral-700 dark:bg-indigo-400 dark:text-black"
-        title="Export backup"
+        tileClassName="bg-indigo-400"
+        title={t("settings.exportBackup")}
         description={
           exportProgress ? (
             <div className="mt-1.5 w-full max-w-xs">
@@ -309,10 +341,10 @@ export const SettingsMainGrid = ({
           {exportProgress ? (
             <>
               <Loader2 size={16} className="animate-spin" />
-              Exporting…
+              {t("drawing.menu.exporting")}
             </>
           ) : (
-            "Export"
+            t("drawing.menu.export")
           )}
         </button>
       </SettingsRow>
