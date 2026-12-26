@@ -199,7 +199,7 @@ export const GridControlPopover: React.FC<GridControlsProps> = (props) => {
 
       {isOpen ? (
         <div
-          className="ui-popover absolute right-0 top-full z-50 mt-2 w-64 p-3.5 text-sm"
+          className="ui-card absolute right-0 top-full z-50 mt-2 w-64 p-3.5 text-sm"
           onPointerDown={(e) => e.stopPropagation()}
         >
           <div className="flex items-center justify-between pb-2.5 border-b border-slate-100 dark:border-neutral-800">
