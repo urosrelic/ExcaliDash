@@ -895,11 +895,88 @@ const canvasToPdfImageAsset = async (
 const loadImageElement = (src: string): Promise<HTMLImageElement> =>
   new Promise((resolve, reject) => {
     const img = new Image();
-    img.crossOrigin = "anonymous";
+    if (!src.startsWith("data:") && !src.startsWith("blob:")) {
+      img.crossOrigin = "anonymous";
+    }
     img.onload = () => resolve(img);
     img.onerror = () => reject(new Error("Failed to decode embedded image"));
     img.src = src;
   });
+
+const getSvgHref = (el: Element): string | null =>
+  el.getAttribute("href") ||
+  el.getAttribute("xlink:href") ||
+  el.getAttributeNS("http://www.w3.org/1999/xlink", "href") ||
+  null;
+
+const resolveSvgLength = (
+  raw: string | null,
+  reference: number,
+  fallback = 0,
+): number => {
+  if (!raw) return fallback;
+  const trimmed = raw.trim();
+  if (!trimmed) return fallback;
+  if (trimmed.endsWith("%")) {
+    const pct = parseFloat(trimmed.slice(0, -1));
+    return Number.isFinite(pct) ? (pct / 100) * reference : fallback;
+  }
+  const n = parseFloat(trimmed);
+  return Number.isFinite(n) ? n : fallback;
+};
+
+const parseViewBoxAttr = (
+  raw: string | null,
+): { minX: number; minY: number; vbW: number; vbH: number } | null => {
+  if (!raw) return null;
+  const parts = raw
+    .trim()
+    .split(/[\s,]+/)
+    .map(Number);
+  if (parts.length !== 4 || !parts.every(Number.isFinite)) return null;
+  const [minX, minY, vbW, vbH] = parts;
+  if (vbW <= 0 || vbH <= 0) return null;
+  return { minX, minY, vbW, vbH };
+};
+
+const computeViewBoxMatrix = (
+  vb: { minX: number; minY: number; vbW: number; vbH: number },
+  targetW: number,
+  targetH: number,
+  preserveAspectRatio: string | null,
+): Matrix2D => {
+  const tokens = (preserveAspectRatio || "xMidYMid meet")
+    .trim()
+    .split(/\s+/)
+    .filter((t) => t !== "defer");
+  const align = tokens[0] || "xMidYMid";
+  const meetOrSlice = tokens[1] || "meet";
+
+  if (align.toLowerCase() === "none") {
+    const sx = targetW / vb.vbW;
+    const sy = targetH / vb.vbH;
+    return [sx, 0, 0, sy, -vb.minX * sx, -vb.minY * sy];
+  }
+
+  const sx = targetW / vb.vbW;
+  const sy = targetH / vb.vbH;
+  const s = meetOrSlice === "slice" ? Math.max(sx, sy) : Math.min(sx, sy);
+
+  const alignX = align.startsWith("xMin")
+    ? 0
+    : align.startsWith("xMax")
+      ? 1
+      : 0.5;
+  const alignY = align.endsWith("YMin")
+    ? 0
+    : align.endsWith("YMax")
+      ? 1
+      : 0.5;
+
+  const tx = (targetW - vb.vbW * s) * alignX - vb.minX * s;
+  const ty = (targetH - vb.vbH * s) * alignY - vb.minY * s;
+  return [s, 0, 0, s, tx, ty];
+};
 
 const renderTextElementToAsset = async (
   el: Element,
@@ -1058,7 +1135,14 @@ const convertSvgToVectorPdfPage = async (
     if (id) clipPaths.set(id, cp);
   });
 
+  const defsById = new Map<string, Element>();
+  svg.querySelectorAll("[id]").forEach((node) => {
+    const id = node.getAttribute("id");
+    if (id && !defsById.has(id)) defsById.set(id, node);
+  });
+
   const images: PdfImageAsset[] = [];
+  const imageAssetByHref = new Map<string, string>();
   const extGStates = new Map<string, { ca: number; CA: number }>();
   const getExtGStateName = (ca: number, CA: number): string => {
     const caKey = Math.round(clamp01(ca) * 1000);
@@ -1104,10 +1188,13 @@ const convertSvgToVectorPdfPage = async (
   const walkNode = async (
     el: Element,
     parentStyle: InheritedStyle,
+    viewport: { width: number; height: number },
+    useStack: Set<string>,
   ): Promise<void> => {
     const tag = el.tagName.toLowerCase();
     if (
       tag === "defs" ||
+      tag === "symbol" ||
       tag === "style" ||
       tag === "metadata" ||
       tag === "title" ||
@@ -1147,7 +1234,78 @@ const convertSvgToVectorPdfPage = async (
 
     if (tag === "svg" || tag === "g" || tag === "a") {
       for (const child of Array.from(el.children)) {
-        await walkNode(child, style);
+        await walkNode(child, style, viewport, useStack);
+      }
+    } else if (tag === "use") {
+      const href = getSvgHref(el);
+      if (href && href.startsWith("#")) {
+        const targetId = href.slice(1);
+        const target = defsById.get(targetId);
+        if (target && !useStack.has(targetId)) {
+          const nextUseStack = new Set(useStack);
+          nextUseStack.add(targetId);
+          const ux = resolveSvgLength(el.getAttribute("x"), viewport.width, 0);
+          const uy = resolveSvgLength(el.getAttribute("y"), viewport.height, 0);
+          const targetTag = target.tagName.toLowerCase();
+
+          if (targetTag === "symbol") {
+            const symbolViewBox = parseViewBoxAttr(
+              target.getAttribute("viewBox"),
+            );
+            const useW = resolveSvgLength(
+              el.getAttribute("width") ?? target.getAttribute("width"),
+              viewport.width,
+              symbolViewBox ? symbolViewBox.vbW : viewport.width,
+            );
+            const useH = resolveSvgLength(
+              el.getAttribute("height") ?? target.getAttribute("height"),
+              viewport.height,
+              symbolViewBox ? symbolViewBox.vbH : viewport.height,
+            );
+            if (useW > 0 && useH > 0) {
+              ops.push("q");
+              if (ux !== 0 || uy !== 0) {
+                ops.push(`1 0 0 1 ${fmt(ux)} ${fmt(uy)} cm`);
+              }
+              const targetInline = parseInlineStyle(
+                target.getAttribute("style"),
+              );
+              const overflow = getAttrOrStyle(target, targetInline, "overflow");
+              if (overflow !== "visible") {
+                ops.push(`0 0 ${fmt(useW)} ${fmt(useH)} re`);
+                ops.push("W n");
+              }
+              let nextViewport = { width: useW, height: useH };
+              if (symbolViewBox) {
+                const vbMatrix = computeViewBoxMatrix(
+                  symbolViewBox,
+                  useW,
+                  useH,
+                  target.getAttribute("preserveAspectRatio"),
+                );
+                ops.push(
+                  `${fmt(vbMatrix[0])} ${fmt(vbMatrix[1])} ${fmt(vbMatrix[2])} ${fmt(vbMatrix[3])} ${fmt(vbMatrix[4])} ${fmt(vbMatrix[5])} cm`,
+                );
+                nextViewport = {
+                  width: symbolViewBox.vbW,
+                  height: symbolViewBox.vbH,
+                };
+              }
+              const symbolStyle = resolveStyle(target, style);
+              for (const child of Array.from(target.children)) {
+                await walkNode(child, symbolStyle, nextViewport, nextUseStack);
+              }
+              ops.push("Q");
+            }
+          } else {
+            ops.push("q");
+            if (ux !== 0 || uy !== 0) {
+              ops.push(`1 0 0 1 ${fmt(ux)} ${fmt(uy)} cm`);
+            }
+            await walkNode(target, style, viewport, nextUseStack);
+            ops.push("Q");
+          }
+        }
       }
     } else if (tag === "text") {
       const fillColor = parseCssColor(style.fill, darkMode);
@@ -1177,34 +1335,42 @@ const convertSvgToVectorPdfPage = async (
         }
       }
     } else if (tag === "image") {
-      const href = el.getAttribute("href") || el.getAttribute("xlink:href");
-      const x = parseFloat(el.getAttribute("x") || "0");
-      const y = parseFloat(el.getAttribute("y") || "0");
-      const w = parseFloat(el.getAttribute("width") || "0");
-      const h = parseFloat(el.getAttribute("height") || "0");
+      const href = getSvgHref(el);
+      const x = resolveSvgLength(el.getAttribute("x"), viewport.width, 0);
+      const y = resolveSvgLength(el.getAttribute("y"), viewport.height, 0);
+      const w = resolveSvgLength(el.getAttribute("width"), viewport.width, 0);
+      const h = resolveSvgLength(el.getAttribute("height"), viewport.height, 0);
       if (href && w > 0 && h > 0) {
         try {
-          const img = await loadImageElement(href);
-          const canvas = document.createElement("canvas");
-          const maxDim = 2400;
-          const imgScale = Math.min(
-            1,
-            maxDim / Math.max(img.naturalWidth || w, img.naturalHeight || h, 1),
-          );
-          canvas.width = Math.max(
-            1,
-            Math.round((img.naturalWidth || w) * imgScale),
-          );
-          canvas.height = Math.max(
-            1,
-            Math.round((img.naturalHeight || h) * imgScale),
-          );
-          const ctx = canvas.getContext("2d");
-          if (ctx) {
-            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-            const assetName = `Im${images.length}`;
-            const asset = await canvasToPdfImageAsset(canvas, assetName, false);
-            images.push(asset);
+          let assetName = imageAssetByHref.get(href);
+          if (!assetName) {
+            const img = await loadImageElement(href);
+            const canvas = document.createElement("canvas");
+            const maxDim = 2400;
+            const naturalW = img.naturalWidth || w;
+            const naturalH = img.naturalHeight || h;
+            const imgScale = Math.min(
+              1,
+              maxDim / Math.max(naturalW, naturalH, 1),
+            );
+            canvas.width = Math.max(1, Math.round(naturalW * imgScale));
+            canvas.height = Math.max(1, Math.round(naturalH * imgScale));
+            const ctx = canvas.getContext("2d");
+            if (ctx) {
+              ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+              assetName = `Im${images.length}`;
+              const asset = await canvasToPdfImageAsset(
+                canvas,
+                assetName,
+                false,
+              );
+              images.push(asset);
+              if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+                imageAssetByHref.set(href, assetName);
+              }
+            }
+          }
+          if (assetName) {
             ops.push("q");
             if (style.opacity < 0.999) {
               const gsName = getExtGStateName(style.opacity, style.opacity);
@@ -1297,7 +1463,7 @@ const convertSvgToVectorPdfPage = async (
     }
   };
 
-  await walkNode(svg, DEFAULT_STYLE);
+  await walkNode(svg, DEFAULT_STYLE, { width: vbW, height: vbH }, new Set());
   ops.push("Q");
 
   return {
